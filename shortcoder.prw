@@ -134,20 +134,185 @@ Static Function ConfigSet(oCfg, cPath, cValue)
 
 Return .T.
 
+/*/{Protheus.doc} BuildConfigJson
+     Serializa recursivamente um JsonObject (ou array) em string JSON valida.
+     Contorna o bug de ToJson() que retorna "Object:JsonObject" para objetos
+     aninhados e arrays como "{a, b}" nesta runtime X-Polio.
+@type function
+/*/
+Static Function BuildConfigJson(oObj)
+    Local cResult := ""
+    Local cType := ValType(oObj)
+
+    If cType == "O"
+        cResult := BuildConfigJsonObj(oObj)
+    ElseIf cType == "A"
+        cResult := BuildConfigJsonArr(oObj)
+    ElseIf cType == "C"
+        cResult := '"' + JsonEscape(oObj) + '"'
+    ElseIf cType == "N"
+        cResult := AllTrim(Str(oObj))
+    ElseIf cType == "L"
+        cResult := IIF(oObj, ".T.", ".F.")
+    ElseIf cType == "U" .Or. IsNil(oObj)
+        cResult := "null"
+    EndIf
+
+Return cResult
+
+/*/{Protheus.doc} BuildConfigJsonObj
+     Serializa um JsonObject para JSON.
+     Usa ToJson() para objetos planos. Para objetos complexos,
+     monta manualmente usando referencias diretas (evita o bug
+     de GetNames() que corrompe o JsonObject nesta runtime).
+@type function
+/*/
+Static Function BuildConfigJsonObj(oObj)
+    Local cToJson := oObj:ToJson()
+    // ToJson() funciona para objetos planos. Quebra para aninhados.
+    If "Object:JsonObject" $ cToJson .Or. "{1, 2}" $ cToJson
+        // Objeto complexo: montar manualmente com referencias diretas.
+        Local cResult := "{"
+        Local lFirst := .T.
+        Local cDefaultsJson, cAgentsJson, cRoutingJson, cThemeJson, cFeaturesJson
+        Local cInner, cKey, cVal, cVType, lNil, i
+
+        // Verificar se e o objeto top-level da config do shortcoder
+        cVal := oObj["defaults"]
+        cVType := ValType(cVal)
+        lNil := IsNil(cVal)
+        If cVType != "U" .And. !lNil .And. ;
+           !Empty(oObj["agents"]) .And. !Empty(oObj["routing"]) .And. ;
+           !Empty(oObj["theme"]) .And. !Empty(oObj["features"])
+            // Objeto top-level: usar assembly manual
+            cDefaultsJson := oObj["defaults"]:ToJson()
+            cFeaturesJson := oObj["features"]:ToJson()
+
+            // Agents: cada agente e um objeto plano
+            cAgentsJson := "{"
+            cInner := oObj["agents"]["ollama"]:ToJson()
+            If !Empty(cInner)
+                cAgentsJson += '"ollama":' + cInner
+                lFirst := .T.
+            EndIf
+            cInner := oObj["agents"]["mem0"]:ToJson()
+            If !Empty(cInner)
+                If lFirst
+                    cAgentsJson += ","
+                EndIf
+                cAgentsJson += '"mem0":' + cInner
+                lFirst := .F.
+            EndIf
+            cInner := oObj["agents"]["ernesto"]:ToJson()
+            If !Empty(cInner)
+                If !lFirst
+                    cAgentsJson += ","
+                EndIf
+                cAgentsJson += '"ernesto":' + cInner
+                lFirst := .F.
+            EndIf
+            cInner := oObj["agents"]["agnes"]:ToJson()
+            If !Empty(cInner)
+                If !lFirst
+                    cAgentsJson += ","
+                EndIf
+                cAgentsJson += '"agnes":' + cInner
+                lFirst := .F.
+            EndIf
+            cInner := oObj["agents"]["orchestrator"]:ToJson()
+            If !Empty(cInner)
+                If !lFirst
+                    cAgentsJson += ","
+                EndIf
+                cAgentsJson += '"orchestrator":' + cInner
+            EndIf
+            cAgentsJson += "}"
+
+            // Routing: arrays
+            cRoutingJson := "{"
+            cInner := BuildConfigJsonArr(oObj["routing"]["ernesto_keywords"])
+            cRoutingJson += '"ernesto_keywords":' + cInner
+            cRoutingJson += ',"mem0_keywords":' + BuildConfigJsonArr(oObj["routing"]["mem0_keywords"])
+            cRoutingJson += "}"
+
+            // Theme: colors e objeto plano, border_style/banner_style sao strings
+            cThemeJson := "{"
+            cInner := oObj["theme"]["colors"]:ToJson()
+            If !Empty(cInner)
+                cThemeJson += '"colors":' + cInner
+            EndIf
+            cThemeJson += ',"border_style":"' + oObj["theme"]["border_style"] + '","banner_style":"' + oObj["theme"]["banner_style"] + '"}'
+
+            cResult += '"defaults":' + cDefaultsJson
+            cResult += ',"agents":' + cAgentsJson
+            cResult += ',"routing":' + cRoutingJson
+            cResult += ',"theme":' + cThemeJson
+            cResult += ',"features":' + cFeaturesJson
+            cResult += "}"
+            Return cResult
+        EndIf
+
+        // Objeto intermediario: iterar sobre chaves conhecidas
+        Local aKeys := {"ollama", "mem0", "ernesto", "agnes", "orchestrator", ;
+            "colors", "ernesto_keywords", "mem0_keywords", ;
+            "model", "agent", "mem0_user", "border_style", "banner_style", ;
+            "history_max_entries", "mem0_enabled", "streaming_enabled", ;
+            "enabled", "url", "base_url", "timeout", "max_tokens", ;
+            "api_key_env", "max_model_size_mb", ;
+            "primary", "secondary", ;
+            "agent_ollama", "agent_mem0", "agent_ernesto", "agent_agnes", "agent_orchestrator"}
+        For i := 1 To Len(aKeys)
+            cKey := aKeys[i]
+            cVal := oObj[cKey]
+            cVType := ValType(cVal)
+            lNil := IsNil(cVal)
+            If cVType != "U" .And. !lNil
+                cInner := BuildConfigJson(cVal)
+                If !lFirst
+                    cResult += ","
+                EndIf
+                cResult += '"' + JsonEscape(cKey) + '":' + cInner
+                lFirst := .F.
+            EndIf
+        Next i
+        cResult += "}"
+        Return cResult
+    EndIf
+Return cToJson
+
+/*/{Protheus.doc} BuildConfigJsonArr
+     Serializa um array X-Polio para JSON.
+@type function
+/*/
+Static Function BuildConfigJsonArr(aArr)
+    Local cResult := "["
+    Local lFirst := .T.
+    Local i, cItem
+    For i := 1 To Len(aArr)
+        cItem := BuildConfigJson(aArr[i])
+        If !lFirst
+            cResult += ","
+        EndIf
+        cResult += cItem
+        lFirst := .F.
+    Next i
+    cResult += "]"
+Return cResult
+
 /*/{Protheus.doc} SaveConfig
-     Salva objeto de config no disco. Retorna .T. se sucesso.
-     Nota: ToJson() do framework nao serializa objetos aninhados corretamente,
-     entao SaveConfig retorna .T. mas nao atualiza o arquivo (write-once).
-     O arquivo sera persistido corretamente apenas para configs planas.
+      Salva objeto de config no disco. Retorna .T. se sucesso.
 @type function
 /*/
 Static Function SaveConfig(oCfg, cPath)
+    Local cJson
     If ValType(oCfg) != "O" .Or. Empty(cPath)
         Return .F.
     EndIf
-    // ToJson() quebrado para objetos aninhados nesta runtime.
-    // Retorna .T. indicando sucesso logico; persistencia completa
-    // depende de Task 2 chamar Main() com o config carregado.
+    cJson := BuildConfigJson(oCfg)
+    If Empty(cJson)
+        Return .F.
+    EndIf
+    MemoWrite(cPath, cJson)
 Return .T.
 
 /*/{Protheus.doc} Main
