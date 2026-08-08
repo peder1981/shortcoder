@@ -311,22 +311,6 @@ Static Function SaveConfig(oCfg, cPath)
     EndIf
     MemoWrite(cPath, cJson)
 Return .T.
-/*/{Protheus.doc} GetBorderStyle
-    Retorna o estilo de borda atual do config: "box" ou "double"
-@type function
-/*/
-Static Function GetBorderStyle(oCfg)
-    Return ConfigGet(oCfg, "theme.border_style", "box")
-End
-
-/*/{Protheus.doc} GetBannerStyle
-    Retorna o estilo do banner: "ascii" ou "text"
-@type function
-/*/
-Static Function GetBannerStyle(oCfg)
-    Return ConfigGet(oCfg, "theme.banner_style", "ascii")
-End
-
 
 /*/{Protheus.doc} Main
     shortcoder — TUI estilo BBS classico com estetica retrô.
@@ -938,6 +922,24 @@ Return BoxLine(cEsc, " " + cColoredText, nVis, nInner, cColor)
 Static Function BoxLineAutoD(cEsc, cColoredText, nInner, cColor)
     Local nVis := Utf8Len(StripANSI(cEsc, cColoredText)) + 1
 Return BoxLineD(cEsc, " " + cColoredText, nVis, nInner, cColor)
+
+// Double-border variants (for when theme.border_style == "double")
+Static Function BoxTopDbl(cEsc, nInner, cColor)
+Return cEsc + "[" + cColor + "m ╔" + Replicate("═", nInner) + "╗" + cEsc + "[0m"
+
+Static Function BoxDivDbl(cEsc, nInner, cColor)
+Return cEsc + "[" + cColor + "m ╠" + Replicate("═", nInner) + "╣" + cEsc + "[0m"
+
+Static Function BoxBottomDbl(cEsc, nInner, cColor)
+Return cEsc + "[" + cColor + "m ╚" + Replicate("═", nInner) + "╝" + cEsc + "[0m"
+
+Static Function BoxLineDbl(cEsc, cContent, nVisLen, nInner, cColor)
+    Local nPad := Max(0, nInner - nVisLen)
+Return cEsc + "[" + cColor + "m ║" + cEsc + "[0m" + cContent + Replicate(" ", nPad) + cEsc + "[" + cColor + "m║" + cEsc + "[0m"
+
+Static Function BoxLineAutoDbl(cEsc, cColoredText, nInner, cColor)
+    Local nVis := Utf8Len(StripANSI(cEsc, cColoredText)) + 1
+Return BoxLineDbl(cEsc, " " + cColoredText, nVis, nInner, cColor)
 
 /*/{Protheus.doc} AgentColor
     Cor associada a cada agente (mesma paleta usada em PickAgent), para
