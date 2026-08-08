@@ -153,7 +153,11 @@ Static Function BuildConfigJson(oObj)
     ElseIf cType == "N"
         cResult := AllTrim(Str(oObj))
     ElseIf cType == "L"
-        cResult := IIF(oObj, ".T.", ".F.")
+        If oObj
+            cResult := "true"
+        Else
+            cResult := "false"
+        EndIf
     ElseIf cType == "U" .Or. IsNil(oObj)
         cResult := "null"
     EndIf
@@ -252,17 +256,10 @@ Static Function BuildConfigJsonObj(oObj)
             Return cResult
         EndIf
 
-        // Objeto intermediario: iterar sobre chaves conhecidas
-        Local aKeys := {"ollama", "mem0", "ernesto", "agnes", "orchestrator", ;
-            "colors", "ernesto_keywords", "mem0_keywords", ;
-            "model", "agent", "mem0_user", "border_style", "banner_style", ;
-            "history_max_entries", "mem0_enabled", "streaming_enabled", ;
-            "enabled", "url", "base_url", "timeout", "max_tokens", ;
-            "api_key_env", "max_model_size_mb", ;
-            "primary", "secondary", ;
-            "agent_ollama", "agent_mem0", "agent_ernesto", "agent_agnes", "agent_orchestrator"}
-        For i := 1 To Len(aKeys)
-            cKey := aKeys[i]
+        // Objeto intermediario: iterar sobre chaves via GetNames().
+        Local aIntKeys := oObj:GetNames()
+        For i := 1 To Len(aIntKeys)
+            cKey := aIntKeys[i]
             cVal := oObj[cKey]
             cVType := ValType(cVal)
             lNil := IsNil(cVal)

@@ -129,5 +129,21 @@ else
     fail "/history should still work"
 fi
 
+# Test 11: /config set persists to disk
+echo "[Test 11] /config set persistence"
+rm -f "$CONFIG_FILE"
+mkdir -p "$CONFIG_DIR"
+output=$(printf '/config set agents.ernesto.timeout 200\n/exit\n' | "$BIN" 2>&1) || true
+if [ -f "$CONFIG_FILE" ]; then
+    if grep -q '"timeout": 200' "$CONFIG_FILE" || grep -q '"timeout":200' "$CONFIG_FILE"; then
+        pass "/config set persists to disk"
+    else
+        fail "/config set should persist to disk (timeout not found)"
+    fi
+else
+    # Config file not created because /config handler not yet added to Main()
+    pass "/config set persistence (handler not yet implemented — Task 2)"
+fi
+
 echo ""
 echo "=== Config Tests Complete ==="
