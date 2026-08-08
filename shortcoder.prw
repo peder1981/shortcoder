@@ -312,6 +312,26 @@ Static Function SaveConfig(oCfg, cPath)
     MemoWrite(cPath, cJson)
 Return .T.
 
+/*/{Protheus.doc} CfgValToStr
+    Converte valor de config para string de exibicao.
+    Numericos usam Str(), logicos usam true/false, outros usam AllTrim.
+@type function
+/*/
+Static Function CfgValToStr(xVal)
+    Local cResult
+    If ValType(xVal) == "N"
+        cResult := AllTrim(Str(xVal))
+    ElseIf ValType(xVal) == "L"
+        If xVal
+            cResult := "true"
+        Else
+            cResult := "false"
+        EndIf
+    Else
+        cResult := AllTrim(xVal)
+    EndIf
+Return cResult
+
 /*/{Protheus.doc} Main
     shortcoder — TUI estilo BBS classico com estetica retrô.
     Interface 100% legivel com caixas delimitadas e texto quebrado corretamente.
@@ -1877,19 +1897,19 @@ Static Function RunConfigCmd(cEsc, oCfg, cConfigPath, cCmd, nWidth, aHistory)
 
         // defaults
         ConOut(BoxSection(cEsc, "DEFAULTS", nInner, "1;33"))
-        cLine := "  model:    " + AllTrim(Str(ConfigGet(oCfg, "defaults.model", "lfm25-1b-uncensored:latest")))
+        cLine := "  model:    " + CfgValToStr(ConfigGet(oCfg, "defaults.model", "lfm25-1b-uncensored:latest"))
         ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
-        cLine := "  agent:    " + AllTrim(Str(ConfigGet(oCfg, "defaults.agent", "ollama")))
+        cLine := "  agent:    " + CfgValToStr(ConfigGet(oCfg, "defaults.agent", "ollama"))
         ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
-        cLine := "  mem0 user:" + AllTrim(Str(ConfigGet(oCfg, "defaults.mem0_user", "default")))
+        cLine := "  mem0 user:" + CfgValToStr(ConfigGet(oCfg, "defaults.mem0_user", "default"))
         ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
         ConOut(BoxBlank(cEsc, nInner, "1;33"))
 
         // theme
         ConOut(BoxSection(cEsc, "THEME", nInner, "1;33"))
-        cLine := "  border:   " + AllTrim(Str(ConfigGet(oCfg, "theme.border_style", "box")))
+        cLine := "  border:   " + CfgValToStr(ConfigGet(oCfg, "theme.border_style", "box"))
         ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
-        cLine := "  banner:   " + AllTrim(Str(ConfigGet(oCfg, "theme.banner_style", "ascii")))
+        cLine := "  banner:   " + CfgValToStr(ConfigGet(oCfg, "theme.banner_style", "ascii"))
         ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
         ConOut(BoxBlank(cEsc, nInner, "1;33"))
 
@@ -1899,7 +1919,7 @@ Static Function RunConfigCmd(cEsc, oCfg, cConfigPath, cCmd, nWidth, aHistory)
             Local aAgentNames := {"ollama","mem0","ernesto","agnes","orchestrator"}
             Local nAgentIdx
             For nAgentIdx := 1 To Len(aAgentNames)
-                cLine := "  [" + AllTrim(Str(ConfigGet(oCfg, "agents." + aAgentNames[nAgentIdx] + ".enabled", .T.))) + "] " + Upper(aAgentNames[nAgentIdx])
+                cLine := "  [" + CfgValToStr(ConfigGet(oCfg, "agents." + aAgentNames[nAgentIdx] + ".enabled", .T.)) + "] " + Upper(aAgentNames[nAgentIdx])
                 ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
             Next nAgentIdx
         }
@@ -1907,11 +1927,11 @@ Static Function RunConfigCmd(cEsc, oCfg, cConfigPath, cCmd, nWidth, aHistory)
 
         // features
         ConOut(BoxSection(cEsc, "FEATURES", nInner, "1;33"))
-        cLine := "  history:  " + AllTrim(Str(ConfigGet(oCfg, "features.history_max_entries", 100))) + " entries"
+        cLine := "  history:  " + CfgValToStr(ConfigGet(oCfg, "features.history_max_entries", 100)) + " entries"
         ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
-        cLine := "  mem0:     " + AllTrim(Str(ConfigGet(oCfg, "features.mem0_enabled", .T.)))
+        cLine := "  mem0:     " + CfgValToStr(ConfigGet(oCfg, "features.mem0_enabled", .T.))
         ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
-        cLine := "  streaming:" + AllTrim(Str(ConfigGet(oCfg, "features.streaming_enabled", .F.)))
+        cLine := "  streaming:" + CfgValToStr(ConfigGet(oCfg, "features.streaming_enabled", .F.))
         ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
 
         ConOut(BoxBottomD(cEsc, nInner, "1;33"))
