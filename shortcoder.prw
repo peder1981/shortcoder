@@ -312,26 +312,6 @@ Static Function SaveConfig(oCfg, cPath)
     MemoWrite(cPath, cJson)
 Return .T.
 
-/*/{Protheus.doc} CfgValToStr
-    Converte valor de config para string de exibicao.
-    Numericos usam Str(), logicos usam true/false, outros usam AllTrim.
-@type function
-/*/
-Static Function CfgValToStr(xVal)
-    Local cResult
-    If ValType(xVal) == "N"
-        cResult := AllTrim(Str(xVal))
-    ElseIf ValType(xVal) == "L"
-        If xVal
-            cResult := "true"
-        Else
-            cResult := "false"
-        EndIf
-    Else
-        cResult := AllTrim(xVal)
-    EndIf
-Return cResult
-
 /*/{Protheus.doc} Main
     shortcoder — TUI estilo BBS classico com estetica retrô.
     Interface 100% legivel com caixas delimitadas e texto quebrado corretamente.
@@ -949,9 +929,19 @@ Return BoxLineD(cEsc, " " + cColoredText, nVis, nInner, cColor)
 @type function
 /*/
 Static Function AgentColor(cAgent, oCfg)
-    Local cColor := ConfigGet(oCfg, "theme.colors.agent_" + Lower(cAgent), "1;37")
-    Return cColor
-End
+    Do Case
+    Case Lower(cAgent) == "ollama"
+        Return "1;36"
+    Case Lower(cAgent) == "mem0" .Or. Lower(cAgent) == "mem0/add" .Or. Lower(cAgent) == "mem0/clear"
+        Return "1;32"
+    Case Lower(cAgent) == "ernesto"
+        Return "1;35"
+    Case Lower(cAgent) == "agnes"
+        Return "1;33"
+    Case Lower(cAgent) == "orchestrator"
+        Return "1;31"
+    EndCase
+Return "1;37"
 
 /*/{Protheus.doc} BoxTitle
     Linha de titulo centralizada dentro da caixa.
@@ -1014,12 +1004,8 @@ Static Function ShowBBSHelp(cEsc, nWidth, oCfg)
     ConOut(BoxCmdLine(cEsc, "Ctrl+D", "Sai (em linha vazia)", nInner, "1;33"))
     ConOut(BoxBlank(cEsc, nInner, "1;33"))
     ConOut(BoxSection(cEsc, "OUTROS:", nInner, "1;33"))
-    ConOut(BoxCmdLine(cEsc, "/history", "View conversation history", nInner, "1;33"))
-    ConOut(BoxCmdLine(cEsc, "/config", "Show current config", nInner, "1;33"))
-    ConOut(BoxCmdLine(cEsc, "/config set <p> <v>", "Set config value", nInner, "1;33"))
-    ConOut(BoxCmdLine(cEsc, "/config reset", "Reset to defaults", nInner, "1;33"))
-    ConOut(BoxCmdLine(cEsc, "/reload", "Reload config from disk", nInner, "1;33"))
     ConOut(BoxCmdLine(cEsc, "/clear", "New session (clear history)", nInner, "1;33"))
+    ConOut(BoxCmdLine(cEsc, "/history", "View conversation history", nInner, "1;33"))
     ConOut(BoxCmdLine(cEsc, "/help", "This help screen", nInner, "1;33"))
     ConOut(BoxCmdLine(cEsc, "/exit", "Disconnect", nInner, "1;33"))
     ConOut(BoxBottomD(cEsc, nInner, "1;33"))
@@ -1891,19 +1877,19 @@ Static Function RunConfigCmd(cEsc, oCfg, cConfigPath, cCmd, nWidth, aHistory)
 
         // defaults
         ConOut(BoxSection(cEsc, "DEFAULTS", nInner, "1;33"))
-        cLine := "  model:    " + CfgValToStr(ConfigGet(oCfg, "defaults.model", "lfm25-1b-uncensored:latest"))
+        cLine := "  model:    " + AllTrim(Str(ConfigGet(oCfg, "defaults.model", "lfm25-1b-uncensored:latest")))
         ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
-        cLine := "  agent:    " + CfgValToStr(ConfigGet(oCfg, "defaults.agent", "ollama"))
+        cLine := "  agent:    " + AllTrim(Str(ConfigGet(oCfg, "defaults.agent", "ollama")))
         ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
-        cLine := "  mem0 user:" + CfgValToStr(ConfigGet(oCfg, "defaults.mem0_user", "default"))
+        cLine := "  mem0 user:" + AllTrim(Str(ConfigGet(oCfg, "defaults.mem0_user", "default")))
         ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
         ConOut(BoxBlank(cEsc, nInner, "1;33"))
 
         // theme
         ConOut(BoxSection(cEsc, "THEME", nInner, "1;33"))
-        cLine := "  border:   " + CfgValToStr(ConfigGet(oCfg, "theme.border_style", "box"))
+        cLine := "  border:   " + AllTrim(Str(ConfigGet(oCfg, "theme.border_style", "box")))
         ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
-        cLine := "  banner:   " + CfgValToStr(ConfigGet(oCfg, "theme.banner_style", "ascii"))
+        cLine := "  banner:   " + AllTrim(Str(ConfigGet(oCfg, "theme.banner_style", "ascii")))
         ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
         ConOut(BoxBlank(cEsc, nInner, "1;33"))
 
@@ -1913,7 +1899,7 @@ Static Function RunConfigCmd(cEsc, oCfg, cConfigPath, cCmd, nWidth, aHistory)
             Local aAgentNames := {"ollama","mem0","ernesto","agnes","orchestrator"}
             Local nAgentIdx
             For nAgentIdx := 1 To Len(aAgentNames)
-                cLine := "  [" + CfgValToStr(ConfigGet(oCfg, "agents." + aAgentNames[nAgentIdx] + ".enabled", .T.)) + "] " + Upper(aAgentNames[nAgentIdx])
+                cLine := "  [" + AllTrim(Str(ConfigGet(oCfg, "agents." + aAgentNames[nAgentIdx] + ".enabled", .T.))) + "] " + Upper(aAgentNames[nAgentIdx])
                 ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
             Next nAgentIdx
         }
@@ -1921,11 +1907,11 @@ Static Function RunConfigCmd(cEsc, oCfg, cConfigPath, cCmd, nWidth, aHistory)
 
         // features
         ConOut(BoxSection(cEsc, "FEATURES", nInner, "1;33"))
-        cLine := "  history:  " + CfgValToStr(ConfigGet(oCfg, "features.history_max_entries", 100)) + " entries"
+        cLine := "  history:  " + AllTrim(Str(ConfigGet(oCfg, "features.history_max_entries", 100))) + " entries"
         ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
-        cLine := "  mem0:     " + CfgValToStr(ConfigGet(oCfg, "features.mem0_enabled", .T.))
+        cLine := "  mem0:     " + AllTrim(Str(ConfigGet(oCfg, "features.mem0_enabled", .T.)))
         ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
-        cLine := "  streaming:" + CfgValToStr(ConfigGet(oCfg, "features.streaming_enabled", .F.))
+        cLine := "  streaming:" + AllTrim(Str(ConfigGet(oCfg, "features.streaming_enabled", .F.)))
         ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
 
         ConOut(BoxBottomD(cEsc, nInner, "1;33"))
@@ -2022,25 +2008,18 @@ Static Function DetectAgent(cInput, cDefaultAgent, oCfg)
         Return cDefaultAgent
     EndIf
 
-    Local aErnestoKW := ConfigGet(oCfg, "routing.ernesto_keywords", { ;
+    Local aProtheusKeywords := { ;
         "campo", "tabela", "sx2", "sx3", "six", "formulario", "rotina", ;
         "como funciona", "onde esta", "o que e", "query", "sql", "trigger", ;
         "indice", "protheus", "advpl", "tlpp", "totvs", "mata", "finan", ;
         "se1", "sa1", "sb1", "sc1", "sd1", "sf1", "sg1", "sh1", ;
         "d_e_l_e_t_", "xfilial", "fwexecstatement", "tcquery", "dbquery", ;
         "entrada", "rotina m", "user function", "usf_", "paramixb" ;
-    })
-    Local aMem0KW := ConfigGet(oCfg, "routing.mem0_keywords", {"/mem0","memoria","lembrar","store"})
+    }
     Local i
-    For i := 1 To Len(aErnestoKW)
-        If AllTrim(aErnestoKW[i]) $ cLower
+    For i := 1 To Len(aProtheusKeywords)
+        If aProtheusKeywords[i] $ cLower
             Return "ernesto"
-        EndIf
-    Next i
-
-    For i := 1 To Len(aMem0KW)
-        If AllTrim(aMem0KW[i]) $ cLower
-            Return "mem0"
         EndIf
     Next i
     
