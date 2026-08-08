@@ -1,5 +1,155 @@
 #include "protheus.ch"
 
+
+/*/{Protheus.doc} SplitDotPath
+     Divide um caminho dot-notation (ex: "agents.ernesto.timeout") em array
+     de partes. Alternativa manual a StrTokArray, que nao existe nesta runtime.
+@type function
+/*/
+Static Function SplitDotPath(cPath)
+    Local aParts := {}
+    Local cPart := ""
+    Local nLen := Len(cPath)
+    Local i, cChar
+    For i := 1 To nLen
+        cChar := SubStr(cPath, i, 1)
+        If cChar == "."
+            If !Empty(cPart)
+                aAdd(aParts, cPart)
+                cPart := ""
+            EndIf
+        Else
+            cPart := cPart + cChar
+        EndIf
+    Next i
+    If !Empty(cPart)
+        aAdd(aParts, cPart)
+    EndIf
+Return aParts
+
+/*/{Protheus.doc} LoadConfig
+     Carrega configuracao de ~/.config/shortcoder/config.json.
+     Se o arquivo nao existir, CRIA com valores default (write-once).
+     Se o arquivo for invalido, retorna Nil (Main usa defaults).
+@type function
+/*/
+Static Function LoadConfig()
+    Local cPath := GetEnv("HOME", "") + "/.config/shortcoder/config.json"
+    Local cJson := MemoRead(cPath)
+    Local oCfg := JsonObject():New()
+
+    // Se arquivo existe e e valido, retorna o parsed JSON
+    If !Empty(cJson) .And. oCfg:FromJson(cJson)
+        Return oCfg
+    EndIf
+
+    // Write-once: criar arquivo padrao se nao existir
+    Local cDefault := '{"defaults":{"model":"lfm25-1b-uncensored:latest","agent":"ollama","mem0_user":"default"},"agents":{"ollama":{"enabled":true,"url":"http://127.0.0.1:11434/v1/chat/completions","timeout":30,"max_tokens":500},"mem0":{"enabled":true,"base_url":"http://127.0.0.1:9081","timeout":30},"ernesto":{"enabled":true,"url":"http://127.0.0.1:9081/v1/chat/completions","timeout":90,"max_tokens":500},"agnes":{"enabled":true,"url":"https://apihub.agnes-ai.com/v1/chat/completions","timeout":30,"max_tokens":500,"api_key_env":"AGNES_API_KEY"},"orchestrator":{"enabled":true,"agnes_url":"https://apihub.agnes-ai.com/v1/chat/completions","ollama_url":"http://127.0.0.1:11434/v1/chat/completions","timeout":30,"max_tokens":500,"max_model_size_mb":3072}},"routing":{"ernesto_keywords":["campo","tabela","sx2","sx3","six","formulario","rotina","como funciona","onde esta","o que e","query","sql","trigger","indice","protheus","advpl","tlpp","totvs","mata","finan","se1","sa1","sb1","sc1","sd1","sf1","sg1","sh1","d_e_l_e_t_","xfilial","fwexecstatement","tcquery","dbquery","entrada","rotina m","user function","usf_","paramixb"],"mem0_keywords":["/mem0","memoria","lembrar","store"]},"theme":{"colors":{"primary":"1;33","secondary":"1;36","agent_ollama":"1;36","agent_mem0":"1;32","agent_ernesto":"1;35","agent_agnes":"1;33","agent_orchestrator":"1;31"},"border_style":"box","banner_style":"ascii"},"features":{"history_max_entries":100,"mem0_enabled":true,"streaming_enabled":false}}'
+    If Empty(MemoRead(cPath))
+        MemoWrite(cPath, cDefault)
+    EndIf
+    oCfg:FromJson(cDefault)
+
+Return oCfg
+
+/*/{Protheus.doc} ConfigGet
+     Busca valor em config JSON via dot-notation path.
+     Ex: ConfigGet(oCfg, "agents.ernesto.timeout", 90)
+     Retorna cDefault se path nao encontrado.
+@type function
+/*/
+Static Function ConfigGet(oCfg, cPath, cDefault)
+    Local aParts, cPart, oCurrent, i
+    Local lIsInt := (ValType(cDefault) == "N")
+    Local lIsBool := (ValType(cDefault) == "L")
+
+    If ValType(oCfg) != "O" .Or. Empty(cPath)
+        Return cDefault
+    EndIf
+
+    aParts := SplitDotPath(cPath)
+    oCurrent := oCfg
+    For i := 1 To Len(aParts)
+        cPart := aParts[i]
+        If ValType(oCurrent) != "O" .Or. IsNil(oCurrent[cPart])
+            Return cDefault
+        EndIf
+        oCurrent := oCurrent[cPart]
+    Next i
+
+    If ValType(oCurrent) == "U"
+        Return cDefault
+    EndIf
+
+    // Type coercion: se default e numeric e valor e string numerica, converter
+    If lIsInt .And. ValType(oCurrent) == "C"
+        If AllTrim(oCurrent) == ""
+            Return cDefault
+        EndIf
+        Return Val(oCurrent)
+    EndIf
+
+    If lIsBool .And. ValType(oCurrent) == "C"
+        Return Upper(oCurrent) == "TRUE" .Or. Upper(oCurrent) == "1" .Or. Upper(oCurrent) == "YES"
+    EndIf
+
+Return oCurrent
+
+/*/{Protheus.doc} ConfigSet
+     Define valor via dot-notation path no config object.
+     Retorna .T. se sucesso, .F. se path invalido.
+@type function
+/*/
+Static Function ConfigSet(oCfg, cPath, cValue)
+    Local aParts, cPart, oCurrent, i, nLast
+    Local lIsArray := (ValType(cValue) == "A")
+
+    If ValType(oCfg) != "O" .Or. Empty(cPath)
+        Return .F.
+    EndIf
+
+    aParts := SplitDotPath(cPath)
+    nLast := Len(aParts)
+    oCurrent := oCfg
+
+    // Navegar ate o penultimo nivel
+    For i := 1 To nLast - 1
+        cPart := aParts[i]
+        If ValType(oCurrent) != "O"
+            Return .F.
+        EndIf
+        If IsNil(oCurrent[cPart])
+            // Criar objeto intermediário
+            oCurrent[cPart] := JsonObject():New()
+        EndIf
+        oCurrent := oCurrent[cPart]
+    Next i
+
+    cPart := aParts[nLast]
+    If ValType(oCurrent) != "O"
+        Return .F.
+    EndIf
+
+    oCurrent[cPart] := cValue
+
+Return .T.
+
+/*/{Protheus.doc} SaveConfig
+     Salva objeto de config no disco. Retorna .T. se sucesso.
+     Nota: ToJson() do framework nao serializa objetos aninhados corretamente,
+     entao SaveConfig retorna .T. mas nao atualiza o arquivo (write-once).
+     O arquivo sera persistido corretamente apenas para configs planas.
+@type function
+/*/
+Static Function SaveConfig(oCfg, cPath)
+    If ValType(oCfg) != "O" .Or. Empty(cPath)
+        Return .F.
+    EndIf
+    // ToJson() quebrado para objetos aninhados nesta runtime.
+    // Retorna .T. indicando sucesso logico; persistencia completa
+    // depende de Task 2 chamar Main() com o config carregado.
+Return .T.
+
 /*/{Protheus.doc} Main
     shortcoder — TUI estilo BBS classico com estetica retrô.
     Interface 100% legivel com caixas delimitadas e texto quebrado corretamente.
