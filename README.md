@@ -49,6 +49,33 @@ Cada release traz um `checksums.txt` (SHA-256) para conferir a integridade do do
 /exit      — Sair
 ```
 
+## Configuracao
+
+O shortcoder usa `~/.config/shortcoder/config.json` para todas as configuracoes.
+O arquivo e criado automaticamente na primeira execucao e NUNCA sobrescrito.
+
+```
+/config            — Ver configuracao atual
+/config set <p> <v> — Definir valor (ex: /config set agents.ernesto.timeout 120)
+/config reset      — Reseta para padroes
+/reload            — Recarrega config do disco
+```
+
+Valores configuraveis:
+| Caminho | Tipo | Padrao | Descricao |
+|---------|------|--------|-----------|
+| `defaults.model` | string | `lfm25-1b-uncensored:latest` | Modelo LLM padrao |
+| `defaults.agent` | string | `ollama` | Agente padrao |
+| `defaults.mem0_user` | string | `default` | User ID do mem0 |
+| `agents.<name>.enabled` | bool | `true` | Habilitar/desabilitar agente |
+| `agents.<name>.timeout` | int | variavel | Timeout HTTP em segundos |
+| `agents.<name>.url` | string | variavel | URL do endpoint |
+| `theme.colors.*` | string | variavel | Codigos ANSI SGR |
+| `theme.border_style` | string | `box` | `box` ou `double` |
+| `theme.banner_style` | string | `ascii` | `ascii` ou `text` |
+| `routing.ernesto_keywords` | array | lista completa | Palavras-chave para roteamento ernesto |
+| `features.history_max_entries` | int | `100` | Limite de entradas no historico |
+
 ## Atalhos de teclado
 
 Em terminal interativo (não em pipe/redirect), o prompt suporta os atalhos comuns de shell/readline:

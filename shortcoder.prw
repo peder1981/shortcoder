@@ -311,6 +311,22 @@ Static Function SaveConfig(oCfg, cPath)
     EndIf
     MemoWrite(cPath, cJson)
 Return .T.
+/*/{Protheus.doc} GetBorderStyle
+    Retorna o estilo de borda atual do config: "box" ou "double"
+@type function
+/*/
+Static Function GetBorderStyle(oCfg)
+    Return ConfigGet(oCfg, "theme.border_style", "box")
+End
+
+/*/{Protheus.doc} GetBannerStyle
+    Retorna o estilo do banner: "ascii" ou "text"
+@type function
+/*/
+Static Function GetBannerStyle(oCfg)
+    Return ConfigGet(oCfg, "theme.banner_style", "ascii")
+End
+
 
 /*/{Protheus.doc} Main
     shortcoder — TUI estilo BBS classico com estetica retrô.
@@ -929,19 +945,9 @@ Return BoxLineD(cEsc, " " + cColoredText, nVis, nInner, cColor)
 @type function
 /*/
 Static Function AgentColor(cAgent, oCfg)
-    Do Case
-    Case Lower(cAgent) == "ollama"
-        Return "1;36"
-    Case Lower(cAgent) == "mem0" .Or. Lower(cAgent) == "mem0/add" .Or. Lower(cAgent) == "mem0/clear"
-        Return "1;32"
-    Case Lower(cAgent) == "ernesto"
-        Return "1;35"
-    Case Lower(cAgent) == "agnes"
-        Return "1;33"
-    Case Lower(cAgent) == "orchestrator"
-        Return "1;31"
-    EndCase
-Return "1;37"
+    Local cColor := ConfigGet(oCfg, "theme.colors.agent_" + Lower(cAgent), "1;37")
+    Return cColor
+End
 
 /*/{Protheus.doc} BoxTitle
     Linha de titulo centralizada dentro da caixa.
