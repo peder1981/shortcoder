@@ -949,19 +949,9 @@ Return BoxLineD(cEsc, " " + cColoredText, nVis, nInner, cColor)
 @type function
 /*/
 Static Function AgentColor(cAgent, oCfg)
-    Do Case
-    Case Lower(cAgent) == "ollama"
-        Return "1;36"
-    Case Lower(cAgent) == "mem0" .Or. Lower(cAgent) == "mem0/add" .Or. Lower(cAgent) == "mem0/clear"
-        Return "1;32"
-    Case Lower(cAgent) == "ernesto"
-        Return "1;35"
-    Case Lower(cAgent) == "agnes"
-        Return "1;33"
-    Case Lower(cAgent) == "orchestrator"
-        Return "1;31"
-    EndCase
-Return "1;37"
+    Local cColor := ConfigGet(oCfg, "theme.colors.agent_" + Lower(cAgent), "1;37")
+    Return cColor
+End
 
 /*/{Protheus.doc} BoxTitle
     Linha de titulo centralizada dentro da caixa.
@@ -1024,8 +1014,12 @@ Static Function ShowBBSHelp(cEsc, nWidth, oCfg)
     ConOut(BoxCmdLine(cEsc, "Ctrl+D", "Sai (em linha vazia)", nInner, "1;33"))
     ConOut(BoxBlank(cEsc, nInner, "1;33"))
     ConOut(BoxSection(cEsc, "OUTROS:", nInner, "1;33"))
-    ConOut(BoxCmdLine(cEsc, "/clear", "New session (clear history)", nInner, "1;33"))
     ConOut(BoxCmdLine(cEsc, "/history", "View conversation history", nInner, "1;33"))
+    ConOut(BoxCmdLine(cEsc, "/config", "Show current config", nInner, "1;33"))
+    ConOut(BoxCmdLine(cEsc, "/config set <p> <v>", "Set config value", nInner, "1;33"))
+    ConOut(BoxCmdLine(cEsc, "/config reset", "Reset to defaults", nInner, "1;33"))
+    ConOut(BoxCmdLine(cEsc, "/reload", "Reload config from disk", nInner, "1;33"))
+    ConOut(BoxCmdLine(cEsc, "/clear", "New session (clear history)", nInner, "1;33"))
     ConOut(BoxCmdLine(cEsc, "/help", "This help screen", nInner, "1;33"))
     ConOut(BoxCmdLine(cEsc, "/exit", "Disconnect", nInner, "1;33"))
     ConOut(BoxBottomD(cEsc, nInner, "1;33"))
@@ -2028,18 +2022,25 @@ Static Function DetectAgent(cInput, cDefaultAgent, oCfg)
         Return cDefaultAgent
     EndIf
 
-    Local aProtheusKeywords := { ;
+    Local aErnestoKW := ConfigGet(oCfg, "routing.ernesto_keywords", { ;
         "campo", "tabela", "sx2", "sx3", "six", "formulario", "rotina", ;
         "como funciona", "onde esta", "o que e", "query", "sql", "trigger", ;
         "indice", "protheus", "advpl", "tlpp", "totvs", "mata", "finan", ;
         "se1", "sa1", "sb1", "sc1", "sd1", "sf1", "sg1", "sh1", ;
         "d_e_l_e_t_", "xfilial", "fwexecstatement", "tcquery", "dbquery", ;
         "entrada", "rotina m", "user function", "usf_", "paramixb" ;
-    }
+    })
+    Local aMem0KW := ConfigGet(oCfg, "routing.mem0_keywords", {"/mem0","memoria","lembrar","store"})
     Local i
-    For i := 1 To Len(aProtheusKeywords)
-        If aProtheusKeywords[i] $ cLower
+    For i := 1 To Len(aErnestoKW)
+        If AllTrim(aErnestoKW[i]) $ cLower
             Return "ernesto"
+        EndIf
+    Next i
+
+    For i := 1 To Len(aMem0KW)
+        If AllTrim(aMem0KW[i]) $ cLower
+            Return "mem0"
         EndIf
     Next i
     
