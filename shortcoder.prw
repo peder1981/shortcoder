@@ -923,33 +923,25 @@ Static Function BoxLineAutoD(cEsc, cColoredText, nInner, cColor)
     Local nVis := Utf8Len(StripANSI(cEsc, cColoredText)) + 1
 Return BoxLineD(cEsc, " " + cColoredText, nVis, nInner, cColor)
 
-// Double-border variants (for when theme.border_style == "double")
-Static Function BoxTopDbl(cEsc, nInner, cColor)
-Return cEsc + "[" + cColor + "m ╔" + Replicate("═", nInner) + "╗" + cEsc + "[0m"
-
-Static Function BoxDivDbl(cEsc, nInner, cColor)
-Return cEsc + "[" + cColor + "m ╠" + Replicate("═", nInner) + "╣" + cEsc + "[0m"
-
-Static Function BoxBottomDbl(cEsc, nInner, cColor)
-Return cEsc + "[" + cColor + "m ╚" + Replicate("═", nInner) + "╝" + cEsc + "[0m"
-
-Static Function BoxLineDbl(cEsc, cContent, nVisLen, nInner, cColor)
-    Local nPad := Max(0, nInner - nVisLen)
-Return cEsc + "[" + cColor + "m ║" + cEsc + "[0m" + cContent + Replicate(" ", nPad) + cEsc + "[" + cColor + "m║" + cEsc + "[0m"
-
-Static Function BoxLineAutoDbl(cEsc, cColoredText, nInner, cColor)
-    Local nVis := Utf8Len(StripANSI(cEsc, cColoredText)) + 1
-Return BoxLineDbl(cEsc, " " + cColoredText, nVis, nInner, cColor)
-
 /*/{Protheus.doc} AgentColor
     Cor associada a cada agente (mesma paleta usada em PickAgent), para
     manter a identidade visual consistente onde o nome do agente aparece.
 @type function
 /*/
 Static Function AgentColor(cAgent, oCfg)
-    Local cColor := ConfigGet(oCfg, "theme.colors.agent_" + Lower(cAgent), "1;37")
-    Return cColor
-End
+    Do Case
+    Case Lower(cAgent) == "ollama"
+        Return "1;36"
+    Case Lower(cAgent) == "mem0" .Or. Lower(cAgent) == "mem0/add" .Or. Lower(cAgent) == "mem0/clear"
+        Return "1;32"
+    Case Lower(cAgent) == "ernesto"
+        Return "1;35"
+    Case Lower(cAgent) == "agnes"
+        Return "1;33"
+    Case Lower(cAgent) == "orchestrator"
+        Return "1;31"
+    EndCase
+Return "1;37"
 
 /*/{Protheus.doc} BoxTitle
     Linha de titulo centralizada dentro da caixa.
