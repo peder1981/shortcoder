@@ -328,16 +328,27 @@ User Function Main()
     Local cHome     := GetEnv("HOME", "")
     Local cModelsJs := cHome + "/.config/little-coder/models.json"
     Local aModels   := {}
-    Local cDefModel := "lfm25-1b-uncensored:latest"
+    Local cDefModel
     Local cModel
     Local cSession  := NewSessionId()
     Local nWidth    := Min(UiTermWidth(80) - 4, 96)
     Local cInput
-    Local cAgent    := "ollama"
-    Local cMemUser  := "default"
+    Local cAgent
+    Local cMemUser
     Local aHistory  := {}
     Local cSelectedAgent
-    Local nErnestoTimeout := Val(GetEnv("SHORTCODER_ERNESTO_TIMEOUT", "90"))
+    Local nErnestoTimeout
+    Local oCfg
+    Local cConfigPath := cHome + "/.config/shortcoder/config.json"
+    Local nHistoryMax
+
+    oCfg := LoadConfig()
+
+    cDefModel   := ConfigGet(oCfg, "defaults.model",  "lfm25-1b-uncensored:latest")
+    cAgent      := ConfigGet(oCfg, "defaults.agent",  "ollama")
+    cMemUser    := ConfigGet(oCfg, "defaults.mem0_user", "default")
+    nErnestoTimeout := ConfigGet(oCfg, "agents.ernesto.timeout", 90)
+    nHistoryMax  := ConfigGet(oCfg, "features.history_max_entries", 100)
 
     LoadModels(cModelsJs, @aModels, @cDefModel)
     cModel := cDefModel
@@ -358,7 +369,7 @@ User Function Main()
         ElseIf Lower(cInput) == "/exit" .Or. Lower(cInput) == "/quit"
             Exit
         ElseIf Lower(cInput) == "/help"
-            ShowBBSHelp(cEsc, nWidth)
+            ShowBBSHelp(cEsc, nWidth, oCfg)
             Loop
         ElseIf Lower(cInput) == "/clear"
             cSession := NewSessionId()
@@ -371,44 +382,58 @@ User Function Main()
             cModel := PickModel(cEsc, aModels, cModel, nWidth)
             Loop
         ElseIf Lower(cInput) == "/agent"
-            cAgent := PickAgent(cEsc, cAgent, nWidth)
+            cAgent := PickAgent(cEsc, cAgent, nWidth, oCfg)
             ShowStatus(cEsc, cModel, cSession, cAgent, cMemUser, nWidth)
             Loop
         ElseIf Lower(cInput) == "/mem0 list"
-            RunMem0Agent(cEsc, cMemUser, nWidth, @aHistory)
+            RunMem0Agent(cEsc, cMemUser, nWidth, @aHistory, oCfg)
             Loop
         ElseIf Lower(Left(cInput, 10)) == "/mem0 add "
             cInput := SubStr(cInput, 11)
-            RunMem0Add(cEsc, cMemUser, cInput, nWidth, @aHistory)
+            RunMem0Add(cEsc, cMemUser, cInput, nWidth, @aHistory, oCfg)
             Loop
         ElseIf Lower(cInput) == "/mem0 clear"
-            RunMem0Clear(cEsc, cMemUser, nWidth, @aHistory)
+            RunMem0Clear(cEsc, cMemUser, nWidth, @aHistory, oCfg)
             Loop
         ElseIf Lower(cInput) == "/history"
-            ShowHistory(cEsc, aHistory, nWidth)
+            ShowHistory(cEsc, aHistory, nWidth, oCfg)
             Loop
         ElseIf Lower(Left(cInput, 9)) == "/timeout "
             If Val(SubStr(cInput, 10)) > 0
                 nErnestoTimeout := Val(SubStr(cInput, 10))
+                ConfigSet(oCfg, "agents.ernesto.timeout", nErnestoTimeout)
+                SaveConfig(oCfg, cConfigPath)
             EndIf
             ConOut(cEsc + "[2m  ernesto timeout: " + AllTrim(Str(nErnestoTimeout)) + "s" + cEsc + "[0m")
             Loop
+        ElseIf Lower(cInput) == "/reload"
+            oCfg := LoadConfig()
+            cModel    := ConfigGet(oCfg, "defaults.model", cModel)
+            cAgent    := ConfigGet(oCfg, "defaults.agent", cAgent)
+            cMemUser  := ConfigGet(oCfg, "defaults.mem0_user", cMemUser)
+            nErnestoTimeout := ConfigGet(oCfg, "agents.ernesto.timeout", nErnestoTimeout)
+            nHistoryMax  := ConfigGet(oCfg, "features.history_max_entries", nHistoryMax)
+            ShowStatus(cEsc, cModel, cSession, cAgent, cMemUser, nWidth)
+            ConOut(cEsc + "[2m  [RELOAD] Config reloaded from " + cConfigPath + cEsc + "[0m")
+            Loop
+        ElseIf Lower(Left(cInput, 7)) == "/config"
+            RunConfigCmd(cEsc, oCfg, cConfigPath, cInput, nWidth, @aHistory)
+            Loop
         Else
             ShowUserMessage(cEsc, cInput, nWidth)
-            
-            // ORQUESTRACAO: Decide qual agente usar baseado no conteudo
-            cSelectedAgent := DetectAgent(cInput, cAgent)
-            
+
+            cSelectedAgent := DetectAgent(cInput, cAgent, oCfg)
+
             If cSelectedAgent == "mem0"
-                RunMem0Agent(cEsc, cMemUser, nWidth, @aHistory)
+                RunMem0Agent(cEsc, cMemUser, nWidth, @aHistory, oCfg)
             ElseIf cSelectedAgent == "ernesto"
-                RunErnestoAgent(cEsc, cInput, cModel, nWidth, @aHistory, nErnestoTimeout)
+                RunErnestoAgent(cEsc, cInput, cModel, nWidth, @aHistory, nErnestoTimeout, oCfg)
             ElseIf cSelectedAgent == "agnes"
-                RunAgnesAgent(cEsc, cInput, nWidth, @aHistory)
+                RunAgnesAgent(cEsc, cInput, nWidth, @aHistory, oCfg)
             ElseIf cSelectedAgent == "orchestrator"
-                RunOrchestratorAgent(cEsc, cInput, aModels, cModel, nWidth, @aHistory)
+                RunOrchestratorAgent(cEsc, cInput, aModels, cModel, nWidth, @aHistory, oCfg)
             Else
-                RunOllamaAgent(cEsc, cInput, cModel, nWidth, @aHistory)
+                RunOllamaAgent(cEsc, cInput, cModel, nWidth, @aHistory, oCfg)
             EndIf
         EndIf
     End
@@ -903,7 +928,7 @@ Return BoxLineD(cEsc, " " + cColoredText, nVis, nInner, cColor)
     manter a identidade visual consistente onde o nome do agente aparece.
 @type function
 /*/
-Static Function AgentColor(cAgent)
+Static Function AgentColor(cAgent, oCfg)
     Do Case
     Case Lower(cAgent) == "ollama"
         Return "1;36"
@@ -950,7 +975,7 @@ Static Function BoxCmdLine(cEsc, cCmd, cDesc, nInner, cColor)
     Local cContent := "   " + cEsc + "[1;36m" + PadR(cCmd, 16) + cEsc + "[0m" + cEsc + "[2;37m" + "- " + cDesc + cEsc + "[0m"
 Return BoxLineD(cEsc, cContent, Len(cPlain), nInner, cColor)
 
-Static Function ShowBBSHelp(cEsc, nWidth)
+Static Function ShowBBSHelp(cEsc, nWidth, oCfg)
     Local nInner := nWidth - 2
 
     ConOut("")
@@ -990,7 +1015,7 @@ Return Nil
 /*/{Protheus.doc} PickAgent
 @type function
 /*/
-Static Function PickAgent(cEsc, cCurrent, nWidth)
+Static Function PickAgent(cEsc, cCurrent, nWidth, oCfg)
     Local nInner := Min(nWidth - 2, 58)
     Local cChoice
 
@@ -1080,7 +1105,7 @@ Return cChoice
 /*/{Protheus.doc} RunOllamaAgent
 @type function
 /*/
-Static Function RunOllamaAgent(cEsc, cPrompt, cModel, nWidth, aHistory)
+Static Function RunOllamaAgent(cEsc, cPrompt, cModel, nWidth, aHistory, oCfg)
     Local cResponse
     Local nStart
     Local nStatus
@@ -1141,7 +1166,7 @@ Return Nil
     apos a chamada pra nao vazar pras requisicoes locais de ollama/mem0/ernesto).
 @type function
 /*/
-Static Function RunAgnesAgent(cEsc, cPrompt, nWidth, aHistory)
+Static Function RunAgnesAgent(cEsc, cPrompt, nWidth, aHistory, oCfg)
     Local cResponse
     Local nStart
     Local nStatus
@@ -1348,7 +1373,7 @@ Return cContent
     crua (a propria Agnes ja falhou, nao adianta chama-la de novo).
 @type function
 /*/
-Static Function RunOrchestratorAgent(cEsc, cPrompt, aModels, cModel, nWidth, aHistory)
+Static Function RunOrchestratorAgent(cEsc, cPrompt, aModels, cModel, nWidth, aHistory, oCfg)
     Local nInner := nWidth - 2
     Local cApiKey := GetEnv("AGNES_API_KEY", "")
     Local nStart := Seconds()
@@ -1651,7 +1676,7 @@ Return cResult
 /*/{Protheus.doc} RunMem0Agent
 @type function
 /*/
-Static Function RunMem0Agent(cEsc, cUserId, nWidth, aHistory)
+Static Function RunMem0Agent(cEsc, cUserId, nWidth, aHistory, oCfg)
     Local cResponse
     Local nStart
     Local nStatus
@@ -1719,7 +1744,7 @@ Return Nil
 /*/{Protheus.doc} RunErnestoAgent
 @type function
 /*/
-Static Function RunErnestoAgent(cEsc, cPrompt, cModel, nWidth, aHistory, nTimeout)
+Static Function RunErnestoAgent(cEsc, cPrompt, cModel, nWidth, aHistory, nTimeout, oCfg)
     Local cResponse
     Local nStart
     Local nStatus
@@ -1774,7 +1799,7 @@ Return Nil
 /*/{Protheus.doc} RunMem0Add
 @type function
 /*/
-Static Function RunMem0Add(cEsc, cUserId, cContent, nWidth, aHistory)
+Static Function RunMem0Add(cEsc, cUserId, cContent, nWidth, aHistory, oCfg)
     Local nStatus
     Local nStart := Seconds()
     Local nInner := nWidth - 2
@@ -1800,14 +1825,14 @@ Return Nil
 /*/{Protheus.doc} RunMem0List
 @type function
 /*/
-Static Function RunMem0List(cEsc, cUserId, nWidth, aHistory)
-    RunMem0Agent(cEsc, cUserId, nWidth, aHistory)
+Static Function RunMem0List(cEsc, cUserId, nWidth, aHistory, oCfg)
+    RunMem0Agent(cEsc, cUserId, nWidth, aHistory, oCfg)
 Return Nil
 
 /*/{Protheus.doc} RunMem0Clear
 @type function
 /*/
-Static Function RunMem0Clear(cEsc, cUserId, nWidth, aHistory)
+Static Function RunMem0Clear(cEsc, cUserId, nWidth, aHistory, oCfg)
     Local nStatus
     Local nStart := Seconds()
     Local nInner := nWidth - 2
@@ -1828,6 +1853,139 @@ Static Function RunMem0Clear(cEsc, cUserId, nWidth, aHistory)
     aAdd(aHistory, {"mem0/clear", "", Seconds() - nStart})
 Return Nil
 
+/*/{Protheus.doc} RunConfigCmd
+    Processa comandos /config: show, set, reset.
+@type function
+/*/
+Static Function RunConfigCmd(cEsc, oCfg, cConfigPath, cCmd, nWidth, aHistory)
+    Local nInner := nWidth - 2
+    Local cSubCmd, cArg1, cArg2
+    Local cLine
+    Local lOk
+
+    cCmd := SubStr(cCmd, 8)  // remove "/config"
+    cCmd := AllTrim(cCmd)
+
+    If Empty(cCmd)
+        // SHOW: exibir config atual
+        ConOut("")
+        ConOut(BoxTopD(cEsc, nInner, "1;33"))
+        ConOut(BoxShadeD(cEsc, nInner, "1;33", "0;33", "░"))
+        ConOut(BoxTitleD(cEsc, "[ CONFIG ]", nInner, "1;33", "1;36"))
+        ConOut(BoxShadeD(cEsc, nInner, "1;33", "0;33", "░"))
+        ConOut(BoxDivD(cEsc, nInner, "1;33"))
+
+        // defaults
+        ConOut(BoxSection(cEsc, "DEFAULTS", nInner, "1;33"))
+        cLine := "  model:    " + AllTrim(Str(ConfigGet(oCfg, "defaults.model", "lfm25-1b-uncensored:latest")))
+        ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
+        cLine := "  agent:    " + AllTrim(Str(ConfigGet(oCfg, "defaults.agent", "ollama")))
+        ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
+        cLine := "  mem0 user:" + AllTrim(Str(ConfigGet(oCfg, "defaults.mem0_user", "default")))
+        ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
+        ConOut(BoxBlank(cEsc, nInner, "1;33"))
+
+        // theme
+        ConOut(BoxSection(cEsc, "THEME", nInner, "1;33"))
+        cLine := "  border:   " + AllTrim(Str(ConfigGet(oCfg, "theme.border_style", "box")))
+        ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
+        cLine := "  banner:   " + AllTrim(Str(ConfigGet(oCfg, "theme.banner_style", "ascii")))
+        ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
+        ConOut(BoxBlank(cEsc, nInner, "1;33"))
+
+        // agents
+        ConOut(BoxSection(cEsc, "AGENTS", nInner, "1;33"))
+        {
+            Local aAgentNames := {"ollama","mem0","ernesto","agnes","orchestrator"}
+            Local nAgentIdx
+            For nAgentIdx := 1 To Len(aAgentNames)
+                cLine := "  [" + AllTrim(Str(ConfigGet(oCfg, "agents." + aAgentNames[nAgentIdx] + ".enabled", .T.))) + "] " + Upper(aAgentNames[nAgentIdx])
+                ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
+            Next nAgentIdx
+        }
+        ConOut(BoxBlank(cEsc, nInner, "1;33"))
+
+        // features
+        ConOut(BoxSection(cEsc, "FEATURES", nInner, "1;33"))
+        cLine := "  history:  " + AllTrim(Str(ConfigGet(oCfg, "features.history_max_entries", 100))) + " entries"
+        ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
+        cLine := "  mem0:     " + AllTrim(Str(ConfigGet(oCfg, "features.mem0_enabled", .T.)))
+        ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
+        cLine := "  streaming:" + AllTrim(Str(ConfigGet(oCfg, "features.streaming_enabled", .F.)))
+        ConOut(BoxLineAutoD(cEsc, cEsc + "[2m" + cLine + cEsc + "[0m", nInner, "1;33"))
+
+        ConOut(BoxBottomD(cEsc, nInner, "1;33"))
+        ConOut("")
+
+    ElseIf Lower(Left(cCmd, 3)) == "set"
+        // Parse: "set <path> <value>"
+        Local cRest := AllTrim(SubStr(cCmd, 4))
+        Local nSpPos := At(" ", cRest)
+        Local cSetPath, cSetValue
+        If nSpPos > 0
+            cSetPath  := AllTrim(SubStr(cRest, 1, nSpPos - 1))
+            cSetValue := AllTrim(SubStr(cRest, nSpPos + 1))
+        Else
+            cSetPath  := cRest
+            cSetValue := ""
+        EndIf
+
+        If Empty(cSetPath)
+            ConOut(cEsc + "[1;31m  [ERROR] Usage: /config set <path> <value>" + cEsc + "[0m")
+            Return Nil
+        EndIf
+
+        // Parse value type
+        Local xValue
+        If Lower(cSetValue) == "true" .Or. cSetValue == "1"
+            xValue := .T.
+        ElseIf Lower(cSetValue) == "false" .Or. cSetValue == "0"
+            xValue := .F.
+        ElseIf Val(cSetValue) != 0 .Or. cSetValue == "0"
+            xValue := Val(cSetValue)
+        Else
+            xValue := cSetValue
+        EndIf
+
+        lOk := ConfigSet(oCfg, cSetPath, xValue)
+        If lOk
+            If SaveConfig(oCfg, cConfigPath)
+                ConOut("")
+                ConOut(BoxTop(cEsc, nInner, "1;32"))
+                ConOut(BoxLineAuto(cEsc, cEsc + "[32m[OK]     " + cEsc + "[37m" + cSetPath + " = " + cSetValue + cEsc + "[0m", nInner, "1;32"))
+                ConOut(BoxBottom(cEsc, nInner, "1;32"))
+                ConOut("")
+            Else
+                ConOut(cEsc + "[1;31m  [ERROR] Could not save config to disk" + cEsc + "[0m")
+            EndIf
+        Else
+            ConOut("")
+            ConOut(BoxTop(cEsc, nInner, "1;31"))
+            ConOut(BoxLineAuto(cEsc, cEsc + "[31m[ERROR]  Invalid path: " + cSetPath + cEsc + "[0m", nInner, "1;31"))
+            ConOut(BoxBottom(cEsc, nInner, "1;31"))
+            ConOut("")
+        EndIf
+
+    ElseIf Lower(cCmd) == "reset"
+        // RESET: delete config file, reload with defaults
+        Local cOldPath := cConfigPath
+        // Reset: write empty config to force reload with defaults
+        MemoWrite(cOldPath, "")
+        oCfg := LoadConfig()
+        ConOut("")
+        ConOut(BoxTop(cEsc, nInner, "1;33"))
+        ConOut(BoxLineAuto(cEsc, cEsc + "[33m[RESET]  Config reset to defaults" + cEsc + "[0m", nInner, "1;33"))
+        ConOut(BoxBottom(cEsc, nInner, "1;33"))
+        ConOut("")
+    Else
+        ConOut(cEsc + "[1;33m  [HELP] /config             — Show current config" + cEsc + "[0m")
+        ConOut(cEsc + "[1;33m  [HELP] /config set <p> <v> — Set config value" + cEsc + "[0m")
+        ConOut(cEsc + "[1;33m  [HELP] /config reset       — Reset to defaults" + cEsc + "[0m")
+    EndIf
+
+    aAdd(aHistory, {"config", cCmd, 0})
+Return Nil
+
 /*/{Protheus.doc} DetectAgent
     ORQUESTRACAO: Detecta qual agente usar baseado no conteudo da mensagem.
     Regras de classificacao:
@@ -1836,7 +1994,7 @@ Return Nil
       - Padrão → ollama (LLM geral)
 @type function
 /*/
-Static Function DetectAgent(cInput, cDefaultAgent)
+Static Function DetectAgent(cInput, cDefaultAgent, oCfg)
     Local cLower := Lower(cInput)
     
     // Regra 1: Comandos mem0 explicitos
@@ -1887,7 +2045,7 @@ Return Nil
 /*/{Protheus.doc} ShowHistory
 @type function
 /*/
-Static Function ShowHistory(cEsc, aHistory, nWidth)
+Static Function ShowHistory(cEsc, aHistory, nWidth, oCfg)
     Local nInner := nWidth - 2
     Local i, cPlain, cContent, cAgent, cSecs, cMsg
 
@@ -1906,7 +2064,7 @@ Static Function ShowHistory(cEsc, aHistory, nWidth)
             cSecs    := "(" + AllTrim(Str(aHistory[i][3], 5, 1)) + "s)"
             cMsg     := Left(aHistory[i][2], Max(0, nInner - 12 - Len(cAgent) - Len(cSecs)))
             cPlain   := "  [" + StrZero(i, 3) + "] " + cAgent + " " + cSecs + " " + cMsg
-            cContent := "  " + cEsc + "[2m[" + StrZero(i, 3) + "]" + cEsc + "[0m " + cEsc + "[" + AgentColor(cAgent) + "m" + cAgent + cEsc + "[0m " + cEsc + "[2m" + cSecs + cEsc + "[0m " + cMsg
+            cContent := "  " + cEsc + "[2m[" + StrZero(i, 3) + "]" + cEsc + "[0m " + cEsc + "[" + AgentColor(cAgent, oCfg) + "m" + cAgent + cEsc + "[0m " + cEsc + "[2m" + cSecs + cEsc + "[0m " + cMsg
             ConOut(BoxLineD(cEsc, cContent, Utf8Len(cPlain), nInner, "1;33"))
         Next i
     EndIf
