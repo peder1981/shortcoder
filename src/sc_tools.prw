@@ -747,7 +747,7 @@ Static Function TruncateHistory(aMessages, nMax)
     EndIf
     nDrop := Len(aMessages) - nMax
     For i := 1 To nDrop
-        ADel(aMessages, 2)
+        ADel(aMessages, 3)
     Next i
 Return
 
@@ -1068,10 +1068,10 @@ Static Function RunToolsSelfTest(cEsc, nWidth, oCfg)
     Local aErrT := {}
     ToolBash("/tmp/sc-selftest", '{"command":"sleep 30"}', aErrT)
     lOk := lOk .And. TSReport(cEsc, "bash respeita timeout (nao trava)", .T.)
-    // TruncateHistory
-    Local aH := {"m1", "m2", "m3", "m4"}
-    TruncateHistory(@aH, 2)
-    lOk := lOk .And. TSReport(cEsc, "TruncateHistory limita a nMax", (Len(aH) == 2))
+    // TruncateHistory: preserva system+user (pos 1-2), limita ao total
+    Local aH := {"m1", "m2", "m3", "m4", "m5"}
+    TruncateHistory(@aH, 3)
+    lOk := lOk .And. TSReport(cEsc, "TruncateHistory limita a nMax", (Len(aH) == 3 .And. aH[1] == "m1" .And. aH[2] == "m2"))
     // SplitLines
     Local aL := SplitLines("a" + Chr(10) + "b")
     lOk := lOk .And. TSReport(cEsc, "SplitLines divide linhas", (Len(aL) == 2))
