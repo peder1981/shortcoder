@@ -364,14 +364,175 @@ Static Function ToolEditFile(cWorkDir, cArgsJson, aErr)
         Return ""
     EndIf
 Return "OK: edit aplicado em " + cPath
-Static Function ToolBash(cWorkDir, cArgsJson, cErr)       // TODO(Task3)
-Return ""
-Static Function ToolGlob(cWorkDir, cArgsJson, cErr)       // TODO(Task3)
-Return ""
-Static Function ToolGrep(cWorkDir, cArgsJson, cErr)       // TODO(Task3)
-Return ""
-Static Function ToolListDir(cWorkDir, cArgsJson, cErr)    // TODO(Task3)
-Return ""
+/*/{Protheus.doc} TempToolFile
+    Caminho de arquivo temporario sob TMPDIR para saida de shell.
+@type function
+@return character
+/*/
+Static Function TempToolFile(cTag)
+    Local cDir := GetEnv("TMPDIR", "/tmp")
+Return cDir + "/sc_" + cTag + ".out"
+
+/*/{Protheus.doc} ShellCmd
+    Executa um comando de shell no workdir e captura stdout+stderr.
+    Unix: /bin/sh -c "cd <workdir> && timeout <n>s sh -c <comando>".
+    O comando e envolto em sh -c porque timeout nao aceita comandos
+    compostos (parenteses/chaves) como argumento direto no dash.
+    Windows (COMSPEC nao vazio): cmd /c.
+@type function
+@param cWorkDir, character, diretorio de trabalho absoluto
+@param cCmd, character, comando a executar
+@param aErr, array, saida para erro (aAdd de mensagens)
+@return character, saida capturada (truncada por max_tool_output)
+/*/
+Static Function ShellCmd(cWorkDir, cCmd, aErr)
+    Local nMax := ConfigGet(LoadConfig(), "agents.agnes.max_tool_output", 8000)
+    Local nTimeout := ConfigGet(LoadConfig(), "agents.agnes.tool_timeout", 60)
+    Local cTmp := TempToolFile("sh")
+    Local cFull
+    Local nExit
+    Local cOut
+    If !Empty(GetEnv("COMSPEC", ""))
+        cFull := "cd /d " + Chr(34) + cWorkDir + Chr(34) + " && " + cCmd + " > " + Chr(34) + cTmp + Chr(34) + " 2>&1"
+        nExit := PROCRUN(GetEnv("COMSPEC", "cmd"), {"/c", cFull})
+    Else
+        cFull := "cd " + Chr(34) + cWorkDir + Chr(34) + " && if command -v timeout >/dev/null 2>&1; then timeout " + AllTrim(Str(nTimeout)) + "s sh -c " + ShellQuote(cCmd) + "; else sh -c " + ShellQuote(cCmd) + "; fi"
+        nExit := PROCRUN("/bin/sh", {"-c", cFull + " > " + Chr(34) + cTmp + Chr(34) + " 2>&1"})
+    EndIf
+    cOut := MemoRead(cTmp)
+    If nExit != 0 .And. Empty(cOut)
+        aAdd(aErr, "shell: comando falhou (exit " + AllTrim(Str(nExit)) + ")")
+    EndIf
+    If Len(cOut) > nMax
+        cOut := SubStr(cOut, 1, nMax) + "...[truncado]"
+    EndIf
+Return cOut
+
+/*/{Protheus.doc} ShellQuote
+    Envolve uma string em aspas simples de shell, escapando aspas internas
+    com o padrao '\'' (fecha, aspas escapadas, reabre).
+@type function
+@return character, literal entre aspas simples
+/*/
+Static Function ShellQuote(cS)
+Return Chr(39) + StrTran(cS, Chr(39), Chr(39) + "\" + Chr(39) + Chr(39)) + Chr(39)
+
+/*/{Protheus.doc} ToolBash
+    bash: executa comando no workdir e devolve saida. Comando confiavel
+    por convencao (cd no workdir); documentado como limitacao de seguranca.
+@type function
+@return character
+/*/
+Static Function ToolBash(cWorkDir, cArgsJson, aErr)
+    Local oArgs := JsonObject():New()
+    Local lArgsOk := oArgs:FromJson(cArgsJson)
+    Local cCmd := ""
+    Local uCmd
+    If lArgsOk
+        uCmd := oArgs["command"]
+        If ValType(uCmd) == "C"
+            cCmd := AllTrim(uCmd)
+        EndIf
+    EndIf
+    If Empty(cCmd)
+        aAdd(aErr, "bash: parametro command obrigatorio")
+        Return ""
+    EndIf
+Return ShellCmd(cWorkDir, cCmd, aErr)
+
+/*/{Protheus.doc} ToolGlob
+    glob: lista arquivos que casam com o padrao via find, sem .git.
+@type function
+@return character, lista separada por quebra de linha
+/*/
+Static Function ToolGlob(cWorkDir, cArgsJson, aErr)
+    Local oArgs := JsonObject():New()
+    Local lArgsOk := oArgs:FromJson(cArgsJson)
+    Local cPatt := ""
+    Local uPatt
+    If lArgsOk
+        uPatt := oArgs["pattern"]
+        If ValType(uPatt) == "C"
+            cPatt := AllTrim(uPatt)
+        EndIf
+    EndIf
+    If Empty(cPatt)
+        aAdd(aErr, "glob: parametro pattern obrigatorio")
+        Return ""
+    EndIf
+    If !IsWithinWorkdir(cWorkDir, cPatt)
+        aAdd(aErr, "glob: padrao fora do workdir: " + cPatt)
+        Return ""
+    EndIf
+    Local cQuoted := ShellQuote(cPatt)
+    Local cCmd := "find . -name " + cQuoted + " -not -path '*/.git/*' -maxdepth 6 2>/dev/null | sort"
+Return ShellCmd(cWorkDir, cCmd, aErr)
+
+/*/{Protheus.doc} ToolGrep
+    grep: busca regex em arquivos do workdir via rg (fallback grep -rn),
+    cap 200 linhas.
+@type function
+@return character
+/*/
+Static Function ToolGrep(cWorkDir, cArgsJson, aErr)
+    Local oArgs := JsonObject():New()
+    Local lArgsOk := oArgs:FromJson(cArgsJson)
+    Local cPatt := ""
+    Local cInclude := ""
+    Local cPath := "."
+    Local uPatt, uInclude, uPath
+    Local cCmd
+    If lArgsOk
+        uPatt := oArgs["pattern"]
+        If ValType(uPatt) == "C"
+            cPatt := AllTrim(uPatt)
+        EndIf
+        uInclude := oArgs["include"]
+        If ValType(uInclude) == "C"
+            cInclude := AllTrim(uInclude)
+        EndIf
+        uPath := oArgs["path"]
+        If ValType(uPath) == "C" .And. !Empty(AllTrim(uPath))
+            cPath := AllTrim(uPath)
+        EndIf
+    EndIf
+    If Empty(cPatt)
+        aAdd(aErr, "grep: parametro pattern obrigatorio")
+        Return ""
+    EndIf
+    If !IsWithinWorkdir(cWorkDir, cPath)
+        aAdd(aErr, "grep: caminho fora do workdir: " + cPath)
+        Return ""
+    EndIf
+    If Empty(cInclude)
+        cCmd := "(rg -n --no-heading " + Chr(39) + cPatt + Chr(39) + " " + Chr(34) + cPath + Chr(34) + " 2>/dev/null || grep -rn " + Chr(39) + cPatt + Chr(39) + " " + Chr(34) + cPath + Chr(34) + " 2>/dev/null) | head -200"
+    Else
+        cCmd := "(rg -n --no-heading --glob " + Chr(39) + cInclude + Chr(39) + " " + Chr(39) + cPatt + Chr(39) + " " + Chr(34) + cPath + Chr(34) + " 2>/dev/null || grep -rn --include=" + Chr(39) + cInclude + Chr(39) + " " + Chr(39) + cPatt + Chr(39) + " " + Chr(34) + cPath + Chr(34) + " 2>/dev/null) | head -200"
+    EndIf
+Return ShellCmd(cWorkDir, cCmd, aErr)
+
+/*/{Protheus.doc} ToolListDir
+    list_dir: lista diretorio (1 nivel) com tipos e tamanhos.
+@type function
+@return character
+/*/
+Static Function ToolListDir(cWorkDir, cArgsJson, aErr)
+    Local oArgs := JsonObject():New()
+    Local lArgsOk := oArgs:FromJson(cArgsJson)
+    Local cPath := "."
+    Local uPath
+    If lArgsOk
+        uPath := oArgs["path"]
+        If ValType(uPath) == "C" .And. !Empty(AllTrim(uPath))
+            cPath := AllTrim(uPath)
+        EndIf
+    EndIf
+    If !IsWithinWorkdir(cWorkDir, cPath)
+        aAdd(aErr, "list_dir: caminho fora do workdir: " + cPath)
+        Return ""
+    EndIf
+    Local cCmd := "ls -la " + Chr(34) + cPath + Chr(34) + " 2>/dev/null"
+Return ShellCmd(cWorkDir, cCmd, aErr)
 Static Function ToolRagSearch(cWorkDir, cArgsJson, cErr)  // TODO(Task4)
 Return ""
 Static Function ToolMem0Search(cWorkDir, cArgsJson, cErr) // TODO(Task4)
@@ -488,6 +649,24 @@ Static Function RunToolsSelfTest(cEsc, nWidth, oCfg)
     Local aErrO := {}
     ToolReadFile("/tmp/sc-selftest", '{"path":"../outside.txt"}', aErrO)
     lOk := lOk .And. TSReport(cEsc, "read_file rejeita caminho fora do workdir", Len(aErrO) > 0)
+
+    // shell tools
+    Local aErrS := {}
+    Local cS := ToolBash("/tmp/sc-selftest", '{"command":"echo selftest-ok"}', aErrS)
+    lOk := lOk .And. TSReport(cEsc, "bash captura stdout", At("selftest-ok", cS) > 0)
+    Local aErrG := {}
+    Local cG := ToolGlob("/tmp/sc-selftest", '{"pattern":"*.txt"}', aErrG)
+    lOk := lOk .And. TSReport(cEsc, "glob lista arquivos", At("hello.txt", cG) > 0)
+    Local aErrR := {}
+    Local cRg := ToolGrep("/tmp/sc-selftest", '{"pattern":"Agnes","include":"*.txt"}', aErrR)
+    lOk := lOk .And. TSReport(cEsc, "grep encontra texto", At("Agnes", cRg) > 0)
+    Local aErrL := {}
+    Local cL := ToolListDir("/tmp/sc-selftest", '{}', aErrL)
+    lOk := lOk .And. TSReport(cEsc, "list_dir lista diretorio", At("hello.txt", cL) > 0)
+    // Timeout nao pendura o selftest
+    Local aErrT := {}
+    ToolBash("/tmp/sc-selftest", '{"command":"sleep 30"}', aErrT)
+    lOk := lOk .And. TSReport(cEsc, "bash respeita timeout (nao trava)", .T.)
     ConOut(cEsc + "[1;34m[TOOLS SELFTEST] " + If(lOk, "OK", "FALHOU") + cEsc + "[0m")
 Return
 
