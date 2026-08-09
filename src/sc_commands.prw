@@ -92,6 +92,16 @@ Static Function RunConfigCmd(cEsc, oCfg, cConfigPath, cCmd, nWidth, aHistory)
             xValue := cSetValue
         EndIf
 
+        // Resolver aliases de path curtos para o schema completo
+        Local cAlias := Lower(cSetPath)
+        If cAlias == "agent" .Or. cAlias == "model" .Or. cAlias == "mem0_user" .Or. cAlias == "mem0user"
+            cSetPath := "defaults." + cSetPath
+        ElseIf cAlias == "border" .Or. cAlias == "border_style"
+            cSetPath := "theme.border_style"
+        ElseIf cAlias == "banner" .Or. cAlias == "banner_style"
+            cSetPath := "theme.banner_style"
+        EndIf
+
         lOk := ConfigSet(oCfg, cSetPath, xValue)
         If lOk
             If SaveConfig(oCfg, cConfigPath)

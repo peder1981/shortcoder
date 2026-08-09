@@ -106,7 +106,13 @@ User Function Main()
             Loop
         ElseIf Lower(Left(cInput, 7)) == "/config"
             RunConfigCmd(cEsc, oCfg, cConfigPath, cInput, nWidth, @aHistory)
+            cModel    := ConfigGet(oCfg, "defaults.model", cModel)
+            cAgent    := ConfigGet(oCfg, "defaults.agent", cAgent)
+            cMemUser  := ConfigGet(oCfg, "defaults.mem0_user", cMemUser)
+            nErnestoTimeout := ConfigGet(oCfg, "agents.ernesto.timeout", nErnestoTimeout)
+            nHistoryMax  := ConfigGet(oCfg, "features.history_max_entries", nHistoryMax)
             RefreshBorderStyle(oCfg)
+            ShowStatus(cEsc, cModel, cSession, cAgent, cMemUser, nWidth)
             Loop
         Else
             ShowUserMessage(cEsc, cInput, nWidth)

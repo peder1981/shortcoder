@@ -102,8 +102,11 @@ Static Function RunAgnesAgent(cEsc, cPrompt, nWidth, aHistory, oCfg)
                 oChoice := oJ["choices"][1]
                 If ValType(oChoice) == "O"
                     Local cContent := AllTrim(oChoice["message"]["content"])
+                    Local cReasoning := AllTrim(oChoice["message"]["reasoning_content"])
                     If !Empty(cContent)
                         cResponse := FormatMarkdownForBox(cEsc, cContent, nInner, "1;33")
+                    ElseIf !Empty(cReasoning)
+                        cResponse := FormatMarkdownForBox(cEsc, cReasoning, nInner, "1;33")
                     Else
                         cResponse := BoxLineAuto(cEsc, cEsc + "[2m[NO CONTENT]" + cEsc + "[0m", nInner, "1;33")
                     EndIf
@@ -310,8 +313,17 @@ Static Function RunOrchestratorAgent(cEsc, cPrompt, aModels, cModel, nWidth, aHi
             oJ := JsonObject():New()
             If oJ:FromJson(cBody)
                 oChoice := oJ["choices"][1]
-                If ValType(oChoice) == "O" .And. !Empty(AllTrim(oChoice["message"]["content"]))
-                    cResponse := FormatMarkdownForBox(cEsc, AllTrim(oChoice["message"]["content"]), nInner, "1;31")
+                If ValType(oChoice) == "O"
+                    Local cRefine := AllTrim(oChoice["message"]["content"])
+                    If Empty(cRefine)
+                        cRefine := AllTrim(oChoice["message"]["reasoning_content"])
+                    EndIf
+                    If !Empty(cRefine)
+                        cResponse := FormatMarkdownForBox(cEsc, cRefine, nInner, "1;31")
+                    Else
+                        cResponse := FormatMarkdownForBox(cEsc, cLocalAnswer, nInner, "1;31")
+                        ConOut(cEsc + "[2m  [AGNES SEM CONTEUDO - exibindo resposta local]" + cEsc + "[0m")
+                    EndIf
                 Else
                     cResponse := FormatMarkdownForBox(cEsc, cLocalAnswer, nInner, "1;31")
                     ConOut(cEsc + "[2m  [AGNES SEM CONTEUDO - exibindo resposta local]" + cEsc + "[0m")

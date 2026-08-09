@@ -158,5 +158,33 @@ else
     fail "/config should show config content"
 fi
 
+# Test 14: /config set short path aliases (agent -> defaults.agent)
+echo "[Test 14] /config set path aliases"
+rm -f "$CONFIG_FILE"
+mkdir -p "$CONFIG_DIR"
+output=$(printf '/config set agent agnes\n/exit\n' | "$BIN" 2>&1) || true
+if grep -q '"agent": "agnes"' "$CONFIG_FILE" || grep -q '"agent":"agnes"' "$CONFIG_FILE"; then
+    pass "agent alias maps to defaults.agent and persists"
+else
+    fail "agent alias should persist as defaults.agent"
+fi
+output=$(printf '/config set border double\n/exit\n' | "$BIN" 2>&1) || true
+if grep -q '"border_style": "double"' "$CONFIG_FILE" || grep -q '"border_style":"double"' "$CONFIG_FILE"; then
+    pass "border alias maps to theme.border_style and persists"
+else
+    fail "border alias should persist as theme.border_style"
+fi
+
+# Test 15: /config set agent applies immediately in memory (no /reload needed)
+echo "[Test 15] /config set agent applies immediately"
+rm -f "$CONFIG_FILE"
+mkdir -p "$CONFIG_DIR"
+output=$(printf '/config set agent agnes\n/help\n/exit\n' | "$BIN" 2>&1) || true
+if echo "$output" | grep -q "AGENT:    \[.*AGNES"; then
+    pass "agent switch applies immediately after /config set"
+else
+    fail "agent should switch in memory right after /config set"
+fi
+
 echo ""
 echo "=== Config Tests Complete ==="
