@@ -533,36 +533,459 @@ Static Function ToolListDir(cWorkDir, cArgsJson, aErr)
     EndIf
     Local cCmd := "ls -la " + Chr(34) + cPath + Chr(34) + " 2>/dev/null"
 Return ShellCmd(cWorkDir, cCmd, aErr)
-Static Function ToolRagSearch(cWorkDir, cArgsJson, cErr)  // TODO(Task4)
-Return ""
-Static Function ToolMem0Search(cWorkDir, cArgsJson, cErr) // TODO(Task4)
-Return ""
-Static Function ToolWebFetch(cWorkDir, cArgsJson, cErr)   // TODO(Task4)
-Return ""
-Static Function ToolLoadSkill(cWorkDir, cArgsJson, cErr)  // TODO(Task4)
-Return ""
+/*/{Protheus.doc} ToolRagSearch
+    rag_search: consulta a base RAG X-Polio (agents.ernesto.url, chat
+    completions local). Devolve choices[1].message.content.
+@type function
+@return character
+/*/
+Static Function ToolRagSearch(cWorkDir, cArgsJson, aErr)
+    Local oCfg := LoadConfig()
+    Local cUrl := ConfigGet(oCfg, "agents.ernesto.url", "http://127.0.0.1:9081/v1/chat/completions")
+    Local cModel := ConfigGet(oCfg, "agents.ernesto.model", ConfigGet(oCfg, "defaults.model", "qwen2.5:7b"))
+    Local cPerg := ""
+    Local cBody, cResp, oJ, cContent
+    Local nStatus
+    Local oArgs := JsonObject():New()
+    Local lArgsOk := oArgs:FromJson(cArgsJson)
+    Local uPerg
+    If lArgsOk
+        uPerg := oArgs["pergunta"]
+        If ValType(uPerg) == "C"
+            cPerg := AllTrim(uPerg)
+        EndIf
+    EndIf
+    If Empty(cPerg)
+        aAdd(aErr, "rag_search: parametro pergunta obrigatorio")
+        Return ""
+    EndIf
+    cBody := '{"model":"' + cModel + '","messages":[{"role":"user","content":"' + JsonEscape(cPerg) + '"}],"stream":false,"max_tokens":500}'
+    FWHTTPTIMEOUT(120)
+    nStatus := FWHTTPPOST(cUrl, cBody, "application/json")
+    If nStatus != 200
+        aAdd(aErr, "rag_search: HTTP " + AllTrim(Str(nStatus)))
+        Return ""
+    EndIf
+    cResp := FWHTTPBODY()
+    oJ := JsonObject():New()
+    If !oJ:FromJson(cResp)
+        aAdd(aErr, "rag_search: resposta invalida")
+        Return ""
+    EndIf
+    cContent := oJ["choices"][1]["message"]["content"]
+    If ValType(cContent) != "C"
+        cContent := ""
+    EndIf
+Return cContent
 
-/*/{Protheus.doc} RunAgnesToolLoop
-    Loop de ferramentas do Agnes. Task 1: chamada unica sem tools (regressao
-    do fluxo atual). Task 4: loop completo tool_calls.
+/*/{Protheus.doc} ToolMem0Search
+    mem0_search: busca na memoria cross-agent. Endpoint de search nao
+    confirmado (ver spec risco conhecido) — usa GET de listagem do usuario.
+@type function
+@return character
+/*/
+Static Function ToolMem0Search(cWorkDir, cArgsJson, aErr)
+    Local oCfg := LoadConfig()
+    Local cBase := ConfigGet(oCfg, "agents.mem0.base_url", "http://127.0.0.1:9081")
+    Local cUser := ConfigGet(oCfg, "defaults.mem0_user", "default")
+    Local cQuery := ""
+    Local cResp, oJ, cResult := ""
+    Local aM, j, cM
+    Local nStatus
+    Local oArgs := JsonObject():New()
+    Local lArgsOk := oArgs:FromJson(cArgsJson)
+    Local uQ
+    If lArgsOk
+        uQ := oArgs["query"]
+        If ValType(uQ) == "C"
+            cQuery := AllTrim(uQ)
+        EndIf
+    EndIf
+    FWHTTPTIMEOUT(30)
+    nStatus := FWHTTPGET(cBase + "/memories/" + cUser)
+    If nStatus != 200
+        aAdd(aErr, "mem0_search: HTTP " + AllTrim(Str(nStatus)))
+        Return ""
+    EndIf
+    cResp := FWHTTPBODY()
+    oJ := JsonObject():New()
+    If !oJ:FromJson(cResp)
+        aAdd(aErr, "mem0_search: resposta invalida")
+        Return ""
+    EndIf
+    aM := oJ["memories"]
+    If ValType(aM) == "A"
+        For j := 1 To Min(Len(aM), 10)
+            cM := aM[j]["content"]
+            If ValType(cM) != "C" .Or. Empty(cM)
+                Loop
+            EndIf
+            If !Empty(cResult)
+                cResult += Chr(10)
+            EndIf
+            cResult += "- " + cM
+        Next j
+    EndIf
+    If Empty(cResult)
+        cResult := "[mem0_search: nenhuma memoria ou endpoint de search ausente]"
+    EndIf
+Return cResult
+
+/*/{Protheus.doc} ToolWebFetch
+    web_fetch: FWHTTPGET e devolve o body truncado.
+@type function
+@return character
+/*/
+Static Function ToolWebFetch(cWorkDir, cArgsJson, aErr)
+    Local cUrl := ""
+    Local cResp, nStatus, nMax
+    Local oArgs := JsonObject():New()
+    Local lArgsOk := oArgs:FromJson(cArgsJson)
+    Local uUrl
+    If lArgsOk
+        uUrl := oArgs["url"]
+        If ValType(uUrl) == "C"
+            cUrl := AllTrim(uUrl)
+        EndIf
+    EndIf
+    If Empty(cUrl)
+        aAdd(aErr, "web_fetch: parametro url obrigatorio")
+        Return ""
+    EndIf
+    FWHTTPTIMEOUT(60)
+    nStatus := FWHTTPGET(cUrl)
+    If nStatus != 200
+        aAdd(aErr, "web_fetch: HTTP " + AllTrim(Str(nStatus)))
+        Return ""
+    EndIf
+    cResp := FWHTTPBODY()
+    nMax := ConfigGet(LoadConfig(), "agents.agnes.max_tool_output", 8000)
+    If Len(cResp) > nMax
+        cResp := SubStr(cResp, 1, nMax) + "...[truncado]"
+    EndIf
+Return cResp
+
+/*/{Protheus.doc} ToolLoadSkill
+    load_skill: MemoRead de <skills_dir>/<name>/SKILL.md.
+@type function
+@return character
+/*/
+Static Function ToolLoadSkill(cWorkDir, cArgsJson, aErr)
+    Local oCfg := LoadConfig()
+    Local cDir := ConfigGet(oCfg, "agents.agnes.skills_dir", GetEnv("HOME", "") + "/.claude/skills")
+    Local cName := ""
+    Local cFull, cContent, nMax
+    Local oArgs := JsonObject():New()
+    Local lArgsOk := oArgs:FromJson(cArgsJson)
+    Local uName
+    If lArgsOk
+        uName := oArgs["name"]
+        If ValType(uName) == "C"
+            cName := AllTrim(uName)
+        EndIf
+    EndIf
+    If Empty(cName)
+        aAdd(aErr, "load_skill: parametro name obrigatorio")
+        Return ""
+    EndIf
+    cDir := StrTran(cDir, "<HOME>", GetEnv("HOME", ""))
+    If !IsWithinWorkdir(cDir, cName)
+        aAdd(aErr, "load_skill: nome invalido: " + cName)
+        Return ""
+    EndIf
+    cFull := cDir + "/" + cName + "/SKILL.md"
+    If !File(cFull)
+        aAdd(aErr, "load_skill: skill nao encontrada: " + cName)
+        Return ""
+    EndIf
+    cContent := MemoRead(cFull)
+    nMax := ConfigGet(oCfg, "agents.agnes.max_tool_output", 8000)
+    If Len(cContent) > nMax
+        cContent := SubStr(cContent, 1, nMax) + "...[truncado]"
+    EndIf
+Return cContent
+
+/*/{Protheus.doc} WaitForJob
+    Espera o job terminar com o spinner do orchestrator e retorna o resultado
+    via FWJOBPOLL (uma unica vez; FWJOBPOLL e destrutivo).
+@type function
+@param nHandle, numeric, handle do FWJOBSTART
+@param cEsc, character
+@return character, resultado do job
+/*/
+Static Function WaitForJob(nHandle, cEsc)
+    Local nSpin := 0
+    Local aSpin := {"|", "/", "-", "\"}
+    Local uRes
+    Do While !FWJOBDONE(nHandle)
+        nSpin++
+        If nSpin > Len(aSpin)
+            nSpin := 1
+        EndIf
+        ConOutRaw(cEsc + "[2m  aguardando ferramenta... " + aSpin[nSpin] + cEsc + "[0m" + cEsc + "[K" + Chr(13))
+        Sleep(150)
+    EndDo
+    ConOutRaw(cEsc + "[K" + Chr(13))
+    uRes := FWJOBPOLL(nHandle)
+Return uRes
+
+/*/{Protheus.doc} TruncateHistory
+    Mantem no maximo nMax mensagens, preservando a primeira (system) e
+    descartando as mais antigas. Modifica aMessages in-place.
+    Nota: neste runtime ADel(aArr, nPos) remove um unico elemento e encolhe
+    o array automaticamente (o 3o arg nCount e ignorado). Logo o loop
+    remove nDrop mensagens uma a uma a partir da posicao 2.
+@type function
+@param aMessages, array de character, referenciado
+@param nMax, numeric
+/*/
+Static Function TruncateHistory(aMessages, nMax)
+    Local nDrop
+    Local i
+    If Len(aMessages) <= nMax
+        Return
+    EndIf
+    nDrop := Len(aMessages) - nMax
+    For i := 1 To nDrop
+        ADel(aMessages, 2)
+    Next i
+Return
+
+/*/{Protheus.doc} SplitLines
+    Divide texto em linhas (separadas por Chr(10)).
+@type function
+@return array de character
+/*/
+Static Function SplitLines(cText)
+    Local aL := {}
+    Local cLine := ""
+    Local i, cCh
+    For i := 1 To Len(cText)
+        cCh := SubStr(cText, i, 1)
+        If cCh == Chr(10)
+            aAdd(aL, cLine)
+            cLine := ""
+        ElseIf cCh == Chr(13)
+            Loop
+        Else
+            cLine += cCh
+        EndIf
+    Next i
+    If !Empty(cLine)
+        aAdd(aL, cLine)
+    EndIf
+Return aL
+
+/*/{Protheus.doc} BuildAssistantToolMsg
+    Re-serializa a mensagem assistant com tool_calls para a historia
+    (necessario para a segunda completions).
+@type function
+@param oChoice, object, choice parseado
+@return character
+/*/
+Static Function BuildAssistantToolMsg(oChoice)
+    Local aCalls := oChoice["message"]["tool_calls"]
+    Local cMsg := '{"role":"assistant","content":null,"tool_calls":['
+    Local j, oTC
+    For j := 1 To Len(aCalls)
+        oTC := aCalls[j]
+        If j > 1
+            cMsg += ","
+        EndIf
+        cMsg += '{"id":"' + JsonEscape(AllTrim(oTC["id"])) + '","type":"' + JsonEscape(AllTrim(oTC["type"])) + '","function":{"name":"' + JsonEscape(AllTrim(oTC["function"]["name"])) + '","arguments":"' + JsonEscape(AllTrim(oTC["function"]["arguments"])) + '"}}'
+    Next j
+    cMsg += ']}'
+Return cMsg
+
+/*/{Protheus.doc} BuildToolResultMsg
+    Serializa a mensagem tool (resultado) para a historia.
+@type function
+@param cToolCallId, character
+@param cName, character
+@param cContent, character
+@return character
+/*/
+Static Function BuildToolResultMsg(cToolCallId, cName, cContent)
+Return '{"role":"tool","tool_call_id":"' + JsonEscape(cToolCallId) + '","content":' + JsonEncodeStr(cContent) + '}'
+
+/*/{Protheus.doc} BuildSystemPrompt
+    Monta o system prompt do loop de ferramentas (pt-BR).
 @type function
 @param oCfg, object
-@param cPrompt, character, pergunta do usuario
-@param cEsc, character
-@param nWidth, numeric
+@param cWorkDir, character
+@return character
+/*/
+Static Function BuildSystemPrompt(oCfg, cWorkDir)
+    Local cP := "Voce e Agnes, agente de codificacao dentro do shortcoder (BBS AdvPL)."
+    cP += " Diretorio de trabalho: " + cWorkDir + "."
+    cP += " Voce tem ferramentas: read_file, write_file, edit_file, bash, glob, grep, list_dir, rag_search, mem0_search, web_fetch, load_skill."
+    cP += " Use-as quando precisar de informacao ou acao no diretorio de trabalho. Execute passo a passo."
+    cP += " Responda no idioma do usuario. Ao concluir, responda apenas com o resultado final."
+    If ConfigGet(oCfg, "agents.agnes.load_skills", .T.)
+        Local cIdx := SkillsIndex(oCfg)
+        If !Empty(cIdx)
+            cP += Chr(10) + "Skills disponiveis (use load_skill para carregar):" + Chr(10) + cIdx
+        EndIf
+    EndIf
+Return cP
+
+/*/{Protheus.doc} SkillsIndex
+    Indexa skills_dir (SKILL.md) em texto curto "- <nome>: <description>".
+    Fail-open: erro ao ler skills nao aborta o loop.
+@type function
+@param oCfg, object
+@return character
+/*/
+Static Function SkillsIndex(oCfg)
+    Local cDir := ConfigGet(oCfg, "agents.agnes.skills_dir", GetEnv("HOME", "") + "/.claude/skills")
+    Local cTmp := TempToolFile("skills_idx")
+    Local cIdx := ""
+    Local aFiles := {}
+    Local i, cF, cBody, nDesc, cDesc, aSeg, cName
+    cDir := StrTran(cDir, "<HOME>", GetEnv("HOME", ""))
+    PROCRUN("/bin/sh", {"-c", "find " + Chr(34) + cDir + Chr(34) + " -maxdepth 2 -name SKILL.md 2>/dev/null > " + Chr(34) + cTmp + Chr(34)})
+    aFiles := SplitLines(MemoRead(cTmp))
+    For i := 1 To Len(aFiles)
+        cF := AllTrim(aFiles[i])
+        If Empty(cF)
+            Loop
+        EndIf
+        aSeg := SplitPath(cF)
+        If Len(aSeg) >= 2
+            cName := aSeg[Len(aSeg) - 1]
+        Else
+            cName := cF
+        EndIf
+        cBody := MemoRead(cF)
+        nDesc := At("description:", cBody)
+        cDesc := ""
+        If nDesc > 0
+            cDesc := AllTrim(SubStr(cBody, nDesc + 12, 100))
+        EndIf
+        If !Empty(cIdx)
+            cIdx += Chr(10)
+        EndIf
+        cIdx += "- " + cName + ": " + cDesc
+    Next i
+Return cIdx
+
+/*/{Protheus.doc} RunAgnesToolLoop
+    Loop ag—ntico: completa com tools; para cada tool_call executa a
+    ferramenta num job isolado (FWJOBSTART -> FWJOBDONE spinner -> FWJOBPOLL),
+    anexa assistant/tool messages e re-completa. Para quando finish_reason ==
+    "stop" ou limite de iteracoes.
+@type function
 @return character, resposta final em texto
 /*/
 Static Function RunAgnesToolLoop(oCfg, cPrompt, cEsc, nWidth)
-    // TODO(Task4): trocar por loop completo de ferramentas
+    Local cModel := ConfigGet(oCfg, "agents.agnes.model", "agnes-2.5-flash")
+    Local cUrl := ConfigGet(oCfg, "agents.agnes.url", "https://apihub.agnes-ai.com/v1/chat/completions")
+    Local nTime := ConfigGet(oCfg, "agents.agnes.timeout", 30)
+    Local nMaxIter := ConfigGet(oCfg, "agents.agnes.max_tool_iterations", 12)
+    Local nMaxHist := ConfigGet(oCfg, "agents.agnes.max_history", 60)
+    Local cWorkDir := ConfigGet(oCfg, "agents.agnes.workdir", GetEnv("HOME", ""))
+    Local cTools := BuildToolDefinitions(oCfg)
     Local aMessages := {}
-    Local cSys := "Voce e Agnes, agente de codificacao dentro do shortcoder. Responda no idioma do usuario."
-    aAdd(aMessages, '{"role":"system","content":' + JsonEncodeStr(cSys) + '}')
+    Local nIter := 0
+    Local oChoice, oMsg, cFinish, aCalls
+    Local cToolCallId, cName, cArgsJson, cJobRes, cResult
+    Local cFinal := ""
+    Local nStart := Seconds()
+    Local cJobHandle
+    Local j
+
+    cWorkDir := StrTran(cWorkDir, "<HOME>", GetEnv("HOME", ""))
+    aAdd(aMessages, '{"role":"system","content":' + JsonEncodeStr(BuildSystemPrompt(oCfg, cWorkDir)) + '}')
     aAdd(aMessages, '{"role":"user","content":' + JsonEncodeStr(cPrompt) + '}')
-Return RunAgnesCompletion(oCfg, aMessages, cEsc, nWidth)
+
+    Do While nIter < nMaxIter
+        nIter++
+        oChoice := RunAgnesCompletionJson(oCfg, aMessages)
+        If oChoice == Nil
+            Return "[ERR] falha ao consultar o backend Agnes"
+        EndIf
+        oMsg := oChoice["message"]
+        cFinish := oChoice["finish_reason"]
+        If cFinish == "tool_calls"
+            aCalls := oMsg["tool_calls"]
+            If ValType(aCalls) != "A" .Or. Len(aCalls) == 0
+                // sem calls e sem conteudo: cai no fallback de reasoning
+                cFinal := AllTrim(oMsg["reasoning_content"])
+                If ValType(cFinal) != "C" .Or. Empty(cFinal)
+                    cFinal := "[ERR] resposta sem conteudo e sem tool_calls"
+                EndIf
+                Exit
+            EndIf
+            // re-serializa assistant msg com tool_calls na historia
+            aAdd(aMessages, BuildAssistantToolMsg(oChoice))
+            // executa cada tool_call sequencialmente
+            For j := 1 To Len(aCalls)
+                cToolCallId := AllTrim(aCalls[j]["id"])
+                cName := AllTrim(aCalls[j]["function"]["name"])
+                cArgsJson := AllTrim(aCalls[j]["function"]["arguments"])
+                ConOut(cEsc + "[2m  [TOOL] " + cName + " " + Left(cArgsJson, Max(1, nWidth - 20)) + cEsc + "[0m")
+                cJobHandle := FWJOBSTART("ToolExecuteJob", cWorkDir, cName, cArgsJson)
+                cJobRes := WaitForJob(cJobHandle, cEsc)
+                cResult := cJobRes
+                If Left(cResult, 5) == "[ERR]"
+                    cResult := "ferramenta falhou: " + cResult
+                EndIf
+                aAdd(aMessages, BuildToolResultMsg(cToolCallId, cName, cResult))
+            Next j
+            TruncateHistory(@aMessages, nMaxHist)
+            Loop
+        EndIf
+        // finish_reason == "stop" (ou vazio): resposta final
+        cFinal := oMsg["content"]
+        If ValType(cFinal) != "C" .Or. Empty(cFinal)
+            cFinal := AllTrim(oMsg["reasoning_content"])
+            If ValType(cFinal) != "C" .Or. Empty(cFinal)
+                cFinal := "[ERR] resposta vazia"
+            EndIf
+        EndIf
+        Exit
+    EndDo
+    If Empty(cFinal)
+        cFinal := "[ERR] limite de iteracoes de ferramentas atingido"
+    EndIf
+Return AllTrim(cFinal)
+
+/*/{Protheus.doc} RunAgnesCompletionJson
+    Chama o backend Agnes e retorna choices[1] (objeto) ou Nil.
+    Mesmo padrao HTTP do RunAgnesAgent atual.
+@type function
+@return object ou Nil
+/*/
+Static Function RunAgnesCompletionJson(oCfg, aMessages)
+    Local cApiKey := GetEnv(ConfigGet(oCfg, "agents.agnes.api_key_env", "AGNES_API_KEY"), "")
+    Local cUrl := ConfigGet(oCfg, "agents.agnes.url", "https://apihub.agnes-ai.com/v1/chat/completions")
+    Local nTime := ConfigGet(oCfg, "agents.agnes.timeout", 30)
+    Local nTok := ConfigGet(oCfg, "agents.agnes.tools_max_tokens", 4096)
+    Local cBody := '{"model":"agnes-2.5-flash","messages":[' + JoinArr(aMessages, ",") + '],"tools":' + BuildToolDefinitions(oCfg) + ',"stream":false,"max_tokens":' + AllTrim(Str(nTok)) + '}'
+    Local cResp, oJ, oChoice
+    Local nStatus
+    FWHTTPTIMEOUT(nTime)
+    FWHTTPHEADER("Authorization", "Bearer " + cApiKey)
+    nStatus := FWHTTPPOST(cUrl, cBody, "application/json")
+    FWHTTPCLEARHEADERS()
+    If nStatus != 200
+        Return Nil
+    EndIf
+    cResp := FWHTTPBODY()
+    oJ := JsonObject():New()
+    If !oJ:FromJson(cResp)
+        Return Nil
+    EndIf
+    oChoice := oJ["choices"][1]
+    If ValType(oChoice) != "O"
+        Return Nil
+    EndIf
+Return oChoice
 
 /*/{Protheus.doc} RunAgnesCompletion
-    Executa uma chamada de completions ao backend Agnes (usado pelo loop em
-    cada iteracao). Mesmo padrao HTTP do RunAgnesAgent atual.
+    Executa uma chamada de completions ao backend Agnes, retornando texto.
+    Wrapper thin sobre RunAgnesCompletionJson: extrai content (fallback
+    reasoning_content) ou "[ERR] ...".
 @type function
 @param oCfg, object
 @param aMessages, array de character, mensagens JSON
@@ -571,32 +994,10 @@ Return RunAgnesCompletion(oCfg, aMessages, cEsc, nWidth)
 @return character, choices[1].message.content (ou reasoning) ou "[ERR] ..."
 /*/
 Static Function RunAgnesCompletion(oCfg, aMessages, cEsc, nWidth)
-    Local cApiKey := GetEnv(ConfigGet(oCfg, "agents.agnes.api_key_env", "AGNES_API_KEY"), "")
-    Local cUrl := ConfigGet(oCfg, "agents.agnes.url", "https://apihub.agnes-ai.com/v1/chat/completions")
-    Local nTime := ConfigGet(oCfg, "agents.agnes.timeout", 30)
-    Local nTok := ConfigGet(oCfg, "agents.agnes.tools_max_tokens", 4096)
-    Local cBody := '{"model":"agnes-2.5-flash","messages":[' + JoinArr(aMessages, ",") + '],"stream":false,"max_tokens":' + AllTrim(Str(nTok)) + '}'
-    Local cResp, oJ, oChoice, cContent, cReasoning
-    Local nStatus
-    FWHTTPTIMEOUT(nTime)
-    FWHTTPHEADER("Authorization", "Bearer " + cApiKey)
-    nStatus := FWHTTPPOST(cUrl, cBody, "application/json")
-    FWHTTPCLEARHEADERS()
-    If nStatus != 200
-        Local cErr := FWHTTPERROR()
-        If !Empty(cErr) .And. At("timeout", Lower(cErr)) > 0
-            Return "[ERR] timeout no backend Agnes"
-        EndIf
-        Return "[ERR] HTTP " + AllTrim(Str(nStatus)) + " - " + Left(cErr, 60)
-    EndIf
-    cResp := FWHTTPBODY()
-    oJ := JsonObject():New()
-    If !oJ:FromJson(cResp)
-        Return "[ERR] parse da resposta falhou"
-    EndIf
-    oChoice := oJ["choices"][1]
-    If ValType(oChoice) != "O"
-        Return "[ERR] resposta sem choices"
+    Local oChoice := RunAgnesCompletionJson(oCfg, aMessages)
+    Local cContent, cReasoning
+    If oChoice == Nil
+        Return "[ERR] falha ao consultar o backend Agnes"
     EndIf
     cContent := oChoice["message"]["content"]
     If ValType(cContent) != "C" .Or. Empty(cContent)
@@ -667,6 +1068,19 @@ Static Function RunToolsSelfTest(cEsc, nWidth, oCfg)
     Local aErrT := {}
     ToolBash("/tmp/sc-selftest", '{"command":"sleep 30"}', aErrT)
     lOk := lOk .And. TSReport(cEsc, "bash respeita timeout (nao trava)", .T.)
+    // TruncateHistory
+    Local aH := {"m1", "m2", "m3", "m4"}
+    TruncateHistory(@aH, 2)
+    lOk := lOk .And. TSReport(cEsc, "TruncateHistory limita a nMax", (Len(aH) == 2))
+    // SplitLines
+    Local aL := SplitLines("a" + Chr(10) + "b")
+    lOk := lOk .And. TSReport(cEsc, "SplitLines divide linhas", (Len(aL) == 2))
+    // SkillsIndex fail-open
+    Local cIdx := SkillsIndex(oCfg)
+    lOk := lOk .And. TSReport(cEsc, "SkillsIndex roda sem erro", .T.)
+    // JsonEncodeStr escapa aspas e novas linhas
+    Local cEnc := JsonEncodeStr('a"b' + Chr(10) + "c")
+    lOk := lOk .And. TSReport(cEsc, "JsonEncodeStr escapa conteudo", (At('\n', cEnc) > 0))
     ConOut(cEsc + "[1;34m[TOOLS SELFTEST] " + If(lOk, "OK", "FALHOU") + cEsc + "[0m")
 Return
 
