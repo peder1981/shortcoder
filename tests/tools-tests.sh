@@ -10,13 +10,15 @@ fail() { echo "  ❌ FAIL: $1"; exit 1; }
 
 echo "=== Shortcoder Tools Harness Tests ==="
 
-# Backup/restore da config real do usuario (mesmo padrao do config-tests.sh).
-CONFIG_DIR="${HOME}/.config/shortcoder"
+# ISOLAMENTO: rodamos num HOME temporario para NUNCA tocar na config real
+# do usuario (~/.config/shortcoder/config.json). O LoadConfig le de
+# GetEnv("HOME")/.config/shortcoder/config.json; com HOME="$(mktemp -d)"
+# a config real fica intacta mesmo se o teste falhar a meio.
+TMP_HOME="$(mktemp -d)"
+trap 'rm -rf "$TMP_HOME"' EXIT
+
+CONFIG_DIR="${TMP_HOME}/.config/shortcoder"
 CONFIG_FILE="${CONFIG_DIR}/config.json"
-if [ -f "$CONFIG_FILE" ]; then
-    cp "$CONFIG_FILE" "${CONFIG_FILE}.bak"
-    trap 'mv "${CONFIG_FILE}.bak" "$CONFIG_FILE" 2>/dev/null || true' EXIT
-fi
 
 # Selecao de agente em modo pipe e feita por defaults.agent na config
 # (o dispatcher do /agent so aceita o comando exato "/agent" + picker
@@ -30,7 +32,7 @@ EOF
 }
 
 echo "[Test 1] /tools selftest — todas as linhas PASS"
-output=$(printf '/tools selftest\n/exit\n' | "$BIN" 2>&1) || true
+output=$(printf '/tools selftest\n/exit\n' | HOME="$TMP_HOME" "$BIN" 2>&1) || true
 if echo "$output" | grep -q "\[TOOLS SELFTEST\] OK"; then
     pass "selftest overall OK"
 else
@@ -42,7 +44,7 @@ fi
 
 echo "[Test 2] Regression — /agent 4 sem AGNES_API_KEY mostra erro controlado"
 agnes_config true
-output=$(printf '/agent 4\nola\n/exit\n' | env -u AGNES_API_KEY "$BIN" 2>&1) || true
+output=$(printf '/agent 4\nola\n/exit\n' | env -u AGNES_API_KEY HOME="$TMP_HOME" "$BIN" 2>&1) || true
 if echo "$output" | grep -qi "AGNES_API_KEY nao configurada"; then
     pass "agnes agent error box still works"
 else
@@ -51,7 +53,7 @@ fi
 
 echo "[Test 3] Config gating — tools_enabled=false nao altera /agent 4"
 agnes_config false
-output=$(printf '/agent 4\nteste\n/exit\n' | env -u AGNES_API_KEY "$BIN" 2>&1) || true
+output=$(printf '/agent 4\nteste\n/exit\n' | env -u AGNES_API_KEY HOME="$TMP_HOME" "$BIN" 2>&1) || true
 if echo "$output" | grep -qi "AGNES_API_KEY nao configurada"; then
     pass "tools_enabled=false keeps legacy path"
 else
