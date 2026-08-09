@@ -1,0 +1,548 @@
+/*/{Protheus.doc} RunOllamaAgent
+@type function
+/*/
+Static Function RunOllamaAgent(cEsc, cPrompt, cModel, nWidth, aHistory, oCfg)
+    Local cResponse
+    Local nStart
+    Local nStatus
+    Local cBody, oJ, oChoice
+    Local nInner := nWidth - 2
+
+    nStart := Seconds()
+    cBody := '{"model":"' + cModel + '","messages":[{"role":"user","content":"' + JsonEscape(cPrompt) + '"}],"stream":false,"max_tokens":500}'
+
+    nStatus := FWHTTPPOST("http://127.0.0.1:11434/v1/chat/completions", cBody, "application/json")
+
+    If nStatus != 200
+        Local cErr := FWHTTPERROR()
+        If !Empty(cErr) .And. At("timeout", Lower(cErr)) > 0
+            cResponse := BoxLineAuto(cEsc, cEsc + "[1;33m[TIMEOUT] Model too slow (load >30s) — try /agent 1 for fast LLM" + cEsc + "[0m", nInner, "1;36")
+        Else
+            cResponse := BoxLineAuto(cEsc, cEsc + "[1;31m[ERROR] HTTP " + AllTrim(Str(nStatus)) + " — " + Left(cErr, 40) + cEsc + "[0m", nInner, "1;36")
+        EndIf
+    Else
+        cBody := FWHTTPBODY()
+        oJ := JsonObject():New()
+        If oJ:FromJson(cBody)
+            oChoice := oJ["choices"][1]
+            If ValType(oChoice) == "O"
+                Local cContent := AllTrim(oChoice["message"]["content"])
+                Local cReasoning := AllTrim(oChoice["message"]["reasoning"])
+                If !Empty(cContent)
+                    cResponse := FormatMarkdownForBox(cEsc, cContent, nInner, "1;36")
+                ElseIf !Empty(cReasoning)
+                    cResponse := FormatMarkdownForBox(cEsc, cReasoning, nInner, "1;36")
+                Else
+                    cResponse := BoxLineAuto(cEsc, cEsc + "[2m[NO CONTENT]" + cEsc + "[0m", nInner, "1;36")
+                EndIf
+            Else
+                cResponse := BoxLineAuto(cEsc, cEsc + "[2m[NO RESPONSE]" + cEsc + "[0m", nInner, "1;36")
+            EndIf
+        Else
+            cResponse := BoxLineAuto(cEsc, cEsc + "[1;33m[PARSE ERR]" + cEsc + "[0m", nInner, "1;36")
+        EndIf
+    EndIf
+
+    ConOut("")
+    ConOut(BoxTop(cEsc, nInner, "1;36"))
+    ConOut(BoxAgentTitle(cEsc, "AGENT:OLLAMA", cModel, nInner, "1;36"))
+    ConOut(BoxDiv(cEsc, nInner, "1;36"))
+    ConOut(cResponse)
+    ConOut(BoxBottom(cEsc, nInner, "1;36"))
+    ConOut(cEsc + "[2m  " + AllTrim(Str(Seconds() - nStart, 10, 1)) + "s response time" + cEsc + "[0m")
+    ConOut("")
+
+    aAdd(aHistory, {"ollama", cPrompt, Seconds() - nStart})
+Return Nil
+
+/*/{Protheus.doc} RunAgnesAgent
+    Agente remoto Agnes 2.5 Flash (https://wiki.agnes-ai.com/en/docs/agnes-25-flash),
+    API compativel com OpenAI chat completions. Chave via env var AGNES_API_KEY,
+    enviada como header "Authorization: Bearer <key>" (FWHTTPHEADER, limpo logo
+    apos a chamada pra nao vazar pras requisicoes locais de ollama/mem0/ernesto).
+@type function
+/*/
+
+/*/{Protheus.doc} RunAgnesAgent
+    Agente remoto Agnes 2.5 Flash (https://wiki.agnes-ai.com/en/docs/agnes-25-flash),
+    API compativel com OpenAI chat completions. Chave via env var AGNES_API_KEY,
+    enviada como header "Authorization: Bearer <key>" (FWHTTPHEADER, limpo logo
+    apos a chamada pra nao vazar pras requisicoes locais de ollama/mem0/ernesto).
+@type function
+/*/
+Static Function RunAgnesAgent(cEsc, cPrompt, nWidth, aHistory, oCfg)
+    Local cResponse
+    Local nStart
+    Local nStatus
+    Local cBody, oJ, oChoice
+    Local nInner := nWidth - 2
+    Local cApiKey := GetEnv("AGNES_API_KEY", "")
+
+    If Empty(cApiKey)
+        cResponse := BoxLineAuto(cEsc, cEsc + "[1;31m[ERROR] AGNES_API_KEY nao configurada" + cEsc + "[0m", nInner, "1;33")
+    Else
+        nStart := Seconds()
+        cBody := '{"model":"agnes-2.5-flash","messages":[{"role":"user","content":"' + JsonEscape(cPrompt) + '"}],"stream":false,"max_tokens":500}'
+
+        FWHTTPHEADER("Authorization", "Bearer " + cApiKey)
+        nStatus := FWHTTPPOST("https://apihub.agnes-ai.com/v1/chat/completions", cBody, "application/json")
+        FWHTTPCLEARHEADERS()
+
+        If nStatus != 200
+            Local cErr := FWHTTPERROR()
+            If !Empty(cErr) .And. At("timeout", Lower(cErr)) > 0
+                cResponse := BoxLineAuto(cEsc, cEsc + "[1;33m[TIMEOUT] Agnes API too slow" + cEsc + "[0m", nInner, "1;33")
+            Else
+                cResponse := BoxLineAuto(cEsc, cEsc + "[1;31m[ERROR] HTTP " + AllTrim(Str(nStatus)) + " — " + Left(cErr, 40) + cEsc + "[0m", nInner, "1;33")
+            EndIf
+        Else
+            cBody := FWHTTPBODY()
+            oJ := JsonObject():New()
+            If oJ:FromJson(cBody)
+                oChoice := oJ["choices"][1]
+                If ValType(oChoice) == "O"
+                    Local cContent := AllTrim(oChoice["message"]["content"])
+                    If !Empty(cContent)
+                        cResponse := FormatMarkdownForBox(cEsc, cContent, nInner, "1;33")
+                    Else
+                        cResponse := BoxLineAuto(cEsc, cEsc + "[2m[NO CONTENT]" + cEsc + "[0m", nInner, "1;33")
+                    EndIf
+                Else
+                    cResponse := BoxLineAuto(cEsc, cEsc + "[2m[NO RESPONSE]" + cEsc + "[0m", nInner, "1;33")
+                EndIf
+            Else
+                cResponse := BoxLineAuto(cEsc, cEsc + "[1;33m[PARSE ERR]" + cEsc + "[0m", nInner, "1;33")
+            EndIf
+        EndIf
+    EndIf
+
+    If nStart == Nil
+        nStart := Seconds()
+    EndIf
+
+    ConOut("")
+    ConOut(BoxTop(cEsc, nInner, "1;33"))
+    ConOut(BoxAgentTitle(cEsc, "AGENT:AGNES", "agnes-2.5-flash", nInner, "1;33"))
+    ConOut(BoxDiv(cEsc, nInner, "1;33"))
+    ConOut(cResponse)
+    ConOut(BoxBottom(cEsc, nInner, "1;33"))
+    ConOut(cEsc + "[2m  " + AllTrim(Str(Seconds() - nStart, 10, 1)) + "s response time" + cEsc + "[0m")
+    ConOut("")
+
+    aAdd(aHistory, {"agnes", cPrompt, Seconds() - nStart})
+Return Nil
+
+/*/{Protheus.doc} FilterFastModels
+    Remove da lista oferecida ao DECIDE da Agnes os modelos Ollama pesados
+    (>3GB, cold-load lento demais para dispatch interativo no hardware
+    atual) e os modelos que nao sao de chat de proposito geral (embed,
+    vision, speech, guardian). Se a consulta ao Ollama falhar ou o modelo
+    nao aparecer em /api/tags, ele e mantido na lista (fail-open — nunca
+    excluir por falta de dado).
+@type function
+/*/
+
+/*/{Protheus.doc} OrchestratorOllamaJob
+    Funcao-alvo de FWJOBSTART: roda isolada num VM proprio (sem acesso a
+    variaveis do VM principal), faz a chamada HTTP ao Ollama local e
+    retorna a string da resposta. Sem UI (ConOut/Box) aqui — quem exibe
+    e RunOrchestratorAgent, depois de FWJOBPOLL trazer o resultado.
+    Retorna um marcador "[ERR] ..." com detalhe do HTTP status/erro em
+    qualquer falha (status != 200, parse falho, sem conteudo), para que
+    RunOrchestratorAgent consiga exibir uma mensagem especifica em vez de
+    um generico "nao respondeu".
+@type function
+/*/
+Static Function OrchestratorOllamaJob(cModel, cPrompt)
+    Local nStatus
+    Local cBody, oJ, oChoice
+    Local cContent := ""
+
+    cBody := '{"model":"' + cModel + '","messages":[{"role":"user","content":"' + JsonEscape(cPrompt) + '"}],"stream":false,"max_tokens":500}'
+    FWHTTPTIMEOUT(90)
+    nStatus := FWHTTPPOST("http://127.0.0.1:11434/v1/chat/completions", cBody, "application/json")
+
+    If nStatus == 200
+        cBody := FWHTTPBODY()
+        oJ := JsonObject():New()
+        If oJ:FromJson(cBody)
+            oChoice := oJ["choices"][1]
+            If ValType(oChoice) == "O"
+                cContent := AllTrim(oChoice["message"]["content"])
+                If Empty(cContent)
+                    cContent := AllTrim(oChoice["message"]["reasoning"])
+                EndIf
+            EndIf
+        EndIf
+    EndIf
+
+    If Empty(cContent)
+        Return "[ERR] HTTP " + AllTrim(Str(nStatus)) + " - " + Left(FWHTTPERROR(), 40)
+    EndIf
+Return cContent
+
+/*/{Protheus.doc} RunOrchestratorAgent
+    Agente orchestrator: Agnes decide qual modelo Ollama local responder
+    (DECIDE), despacha essa chamada numa goroutine assincrona via
+    FWJOBSTART (DESPACHA), anima um spinner enquanto FWJOBPOLL nao traz
+    resultado (ESPERA), e manda a resposta local de volta pra Agnes
+    revisar antes de exibir (REFINA). Se a Agnes estiver lenta/fora do
+    ar no passo DECIDE, cai pro modelo atualmente selecionado (cModel)
+    sem abortar — nesse caso pula o REFINA e mostra a resposta local
+    crua (a propria Agnes ja falhou, nao adianta chama-la de novo).
+@type function
+/*/
+
+/*/{Protheus.doc} RunOrchestratorAgent
+    Agente orchestrator: Agnes decide qual modelo Ollama local responder
+    (DECIDE), despacha essa chamada numa goroutine assincrona via
+    FWJOBSTART (DESPACHA), anima um spinner enquanto FWJOBPOLL nao traz
+    resultado (ESPERA), e manda a resposta local de volta pra Agnes
+    revisar antes de exibir (REFINA). Se a Agnes estiver lenta/fora do
+    ar no passo DECIDE, cai pro modelo atualmente selecionado (cModel)
+    sem abortar — nesse caso pula o REFINA e mostra a resposta local
+    crua (a propria Agnes ja falhou, nao adianta chama-la de novo).
+@type function
+/*/
+Static Function RunOrchestratorAgent(cEsc, cPrompt, aModels, cModel, nWidth, aHistory, oCfg)
+    Local nInner := nWidth - 2
+    Local cApiKey := GetEnv("AGNES_API_KEY", "")
+    Local nStart := Seconds()
+    Local cResponse
+    Local cModeloEscolhido
+    Local cJobId
+    Local uLocalResult
+    Local cLocalAnswer
+    Local nStatus
+    Local cBody, oJ, oChoice
+    Local cErr
+    Local aSpin := {"|", "/", "-", "\"}
+    Local nSpin := 1
+    Local lFallbackLocal := .F.
+
+    If Empty(cApiKey)
+        cResponse := BoxLineAuto(cEsc, cEsc + "[1;31m[ERROR] AGNES_API_KEY nao configurada" + cEsc + "[0m", nInner, "1;31")
+        ShowOrchestratorBox(cEsc, "-", cResponse, nInner, Seconds() - nStart)
+        aAdd(aHistory, {"orchestrator", cPrompt, Seconds() - nStart})
+        Return Nil
+    EndIf
+
+    If Len(aModels) == 0
+        cResponse := BoxLineAuto(cEsc, cEsc + "[1;31m[ERROR] nenhum modelo local disponivel" + cEsc + "[0m", nInner, "1;31")
+        ShowOrchestratorBox(cEsc, "-", cResponse, nInner, Seconds() - nStart)
+        aAdd(aHistory, {"orchestrator", cPrompt, Seconds() - nStart})
+        Return Nil
+    EndIf
+
+    // ---- 0) Restringe a lista oferecida a Agnes aos modelos leves/rapidos ----
+    Local aFastModels := FilterFastModels(aModels)
+    If Len(aFastModels) == 0
+        aFastModels := aModels
+    EndIf
+
+    // ---- 1) DECIDE: Agnes escolhe o modelo local ----
+    // DecideOrchestratorModel retorna "" especificamente quando a chamada
+    // HTTP a Agnes falhou (status != 200). Se a chamada teve sucesso mas
+    // Agnes respondeu um id que nao bate com nenhum aFastModels[i][1], a
+    // funcao ja faz fallback silencioso internamente e devolve um id
+    // valido (nunca "").
+    cModeloEscolhido := DecideOrchestratorModel(cApiKey, aFastModels, cPrompt)
+    If Empty(cModeloEscolhido)
+        cErr := FWHTTPERROR()
+        If !Empty(cErr) .And. At("timeout", Lower(cErr)) > 0
+            ConOut(cEsc + "[2m  [AGNES LENTA] timeout no DECIDE — usando " + cModel + " (fallback local, sem Agnes)" + cEsc + "[0m")
+        Else
+            ConOut(cEsc + "[2m  [AGNES INDISPONIVEL] " + Left(cErr, 40) + " — usando " + cModel + " (fallback local, sem Agnes)" + cEsc + "[0m")
+        EndIf
+        cModeloEscolhido := cModel
+        lFallbackLocal := .T.
+    EndIf
+
+    // ---- 2) DESPACHA: chamada assincrona ao Ollama local ----
+    cJobId := FWJOBSTART("OrchestratorOllamaJob", cModeloEscolhido, cPrompt)
+
+    // ---- 3) ESPERA com spinner ----
+    // FWJOBDONE nao consome a entrada do job (ao contrario de FWJOBPOLL, que
+    // e destrutivo) — usamos ele so pra decidir quando parar de esperar, e
+    // chamamos FWJOBPOLL uma unica vez no final pra pegar o valor. Isso evita
+    // a colisao Nil/pendente: um job que legitimamente retornasse Nil faria
+    // o polling antigo (baseado em ValType(uLocalResult) == "U") travar pra
+    // sempre.
+    Do While !FWJOBDONE(cJobId)
+        ConOutRaw(cEsc + "[2m  aguardando " + cModeloEscolhido + "... " + aSpin[nSpin] + cEsc + "[0m" + cEsc + "[K" + Chr(13))
+        nSpin++
+        If nSpin > Len(aSpin)
+            nSpin := 1
+        EndIf
+        Sleep(150)
+    EndDo
+    ConOutRaw(cEsc + "[K" + Chr(13))
+    uLocalResult := FWJOBPOLL(cJobId)
+    cLocalAnswer := uLocalResult
+
+    If Left(cLocalAnswer, 5) == "[ERR]"
+        cResponse := BoxLineAuto(cEsc, cEsc + "[1;31m[ERROR] " + cModeloEscolhido + " " + cLocalAnswer + cEsc + "[0m", nInner, "1;31")
+        ShowOrchestratorBox(cEsc, cModeloEscolhido, cResponse, nInner, Seconds() - nStart)
+        aAdd(aHistory, {"orchestrator", cPrompt, Seconds() - nStart})
+        Return Nil
+    EndIf
+
+    // ---- 4) REFINA: Agnes revisa a resposta local ----
+    // Pulado se ja caimos no fallback local no passo 1 (a propria Agnes
+    // falhou no DECIDE — chama-la de novo aqui so repetiria a falha).
+    If lFallbackLocal
+        cResponse := FormatMarkdownForBox(cEsc, cLocalAnswer, nInner, "1;31")
+    Else
+        FWHTTPHEADER("Authorization", "Bearer " + cApiKey)
+        cBody := '{"model":"agnes-2.5-flash","messages":[{"role":"user","content":"' + ;
+            JsonEscape("Pergunta original: " + cPrompt + Chr(10) + ;
+            "Resposta do modelo local (" + cModeloEscolhido + "): " + cLocalAnswer + Chr(10) + ;
+            "Revise essa resposta mantendo o mesmo idioma e conteudo, melhorando clareza e correcao. Responda apenas com a versao final.") + ;
+            '"}],"stream":false,"max_tokens":500}'
+        nStatus := FWHTTPPOST("https://apihub.agnes-ai.com/v1/chat/completions", cBody, "application/json")
+        FWHTTPCLEARHEADERS()
+
+        If nStatus != 200
+            cResponse := FormatMarkdownForBox(cEsc, cLocalAnswer, nInner, "1;31")
+            ConOut(cEsc + "[2m  [AGNES REFINE FALHOU - exibindo resposta local]" + cEsc + "[0m")
+        Else
+            cBody := FWHTTPBODY()
+            oJ := JsonObject():New()
+            If oJ:FromJson(cBody)
+                oChoice := oJ["choices"][1]
+                If ValType(oChoice) == "O" .And. !Empty(AllTrim(oChoice["message"]["content"]))
+                    cResponse := FormatMarkdownForBox(cEsc, AllTrim(oChoice["message"]["content"]), nInner, "1;31")
+                Else
+                    cResponse := FormatMarkdownForBox(cEsc, cLocalAnswer, nInner, "1;31")
+                    ConOut(cEsc + "[2m  [AGNES SEM CONTEUDO - exibindo resposta local]" + cEsc + "[0m")
+                EndIf
+            Else
+                cResponse := FormatMarkdownForBox(cEsc, cLocalAnswer, nInner, "1;31")
+                ConOut(cEsc + "[2m  [AGNES PARSE ERR - exibindo resposta local]" + cEsc + "[0m")
+            EndIf
+        EndIf
+    EndIf
+
+    ShowOrchestratorBox(cEsc, cModeloEscolhido, cResponse, nInner, Seconds() - nStart)
+    aAdd(aHistory, {"orchestrator", cPrompt, Seconds() - nStart})
+Return Nil
+
+/*/{Protheus.doc} DecideOrchestratorModel
+    Chama Agnes pedindo APENAS o id do modelo Ollama local mais adequado
+    pra pergunta. Retorna "" especificamente quando a chamada HTTP falhou
+    (status != 200) — sinal para o chamador abortar (RunOrchestratorAgent
+    le FWHTTPERROR() logo em seguida, ainda valido pois nenhuma outra
+    chamada HTTP acontece entre esta funcao e a leitura do erro).
+    Se a chamada teve sucesso mas a resposta nao bate com nenhum
+    aModels[i][1] conhecido (texto livre, modelo inventado), cai no
+    fallback silencioso aModels[1][1] — este caso NUNCA retorna "".
+@type function
+/*/
+
+/*/{Protheus.doc} DecideOrchestratorModel
+    Chama Agnes pedindo APENAS o id do modelo Ollama local mais adequado
+    pra pergunta. Retorna "" especificamente quando a chamada HTTP falhou
+    (status != 200) — sinal para o chamador abortar (RunOrchestratorAgent
+    le FWHTTPERROR() logo em seguida, ainda valido pois nenhuma outra
+    chamada HTTP acontece entre esta funcao e a leitura do erro).
+    Se a chamada teve sucesso mas a resposta nao bate com nenhum
+    aModels[i][1] conhecido (texto livre, modelo inventado), cai no
+    fallback silencioso aModels[1][1] — este caso NUNCA retorna "".
+@type function
+/*/
+Static Function DecideOrchestratorModel(cApiKey, aModels, cPrompt)
+    Local cModelsList := ""
+    Local i
+    Local cBody, oJ, oChoice, cEscolhido
+    Local nStatus
+
+    For i := 1 To Len(aModels)
+        If i > 1
+            cModelsList += ", "
+        EndIf
+        cModelsList += aModels[i][1]
+    Next i
+
+    FWHTTPHEADER("Authorization", "Bearer " + cApiKey)
+    cBody := '{"model":"agnes-2.5-flash","messages":[{"role":"user","content":"' + ;
+        JsonEscape("Voce e um roteador. Escolha o modelo mais adequado da lista abaixo para responder a pergunta do usuario. Responda APENAS com o id exato do modelo, sem explicacoes." + Chr(10) + ;
+        "Modelos disponiveis: " + cModelsList + Chr(10) + ;
+        "Pergunta: " + cPrompt) + ;
+        '"}],"stream":false,"max_tokens":50}'
+    nStatus := FWHTTPPOST("https://apihub.agnes-ai.com/v1/chat/completions", cBody, "application/json")
+    FWHTTPCLEARHEADERS()
+
+    If nStatus != 200
+        Return ""
+    EndIf
+
+    oJ := JsonObject():New()
+    If oJ:FromJson(FWHTTPBODY())
+        oChoice := oJ["choices"][1]
+        If ValType(oChoice) == "O"
+            cEscolhido := AllTrim(oChoice["message"]["content"])
+            For i := 1 To Len(aModels)
+                If Lower(aModels[i][1]) == Lower(cEscolhido) .Or. Lower(aModels[i][1]) $ Lower(cEscolhido)
+                    Return aModels[i][1]
+                EndIf
+            Next i
+        EndIf
+    EndIf
+
+Return aModels[1][1]
+
+/*/{Protheus.doc} ShowOrchestratorBox
+    Caixa de exibicao padrao do agente orchestrator (mesmo padrao visual
+    dos outros agentes), mostrando qual modelo local foi escolhido no
+    subtitulo.
+@type function
+/*/
+
+/*/{Protheus.doc} ShowOrchestratorBox
+    Caixa de exibicao padrao do agente orchestrator (mesmo padrao visual
+    dos outros agentes), mostrando qual modelo local foi escolhido no
+    subtitulo.
+@type function
+/*/
+Static Function ShowOrchestratorBox(cEsc, cModeloEscolhido, cResponse, nInner, nElapsed)
+    ConOut("")
+    ConOut(BoxTop(cEsc, nInner, "1;31"))
+    ConOut(BoxAgentTitle(cEsc, "AGENT:ORCHESTRATOR", cModeloEscolhido, nInner, "1;31"))
+    ConOut(BoxDiv(cEsc, nInner, "1;31"))
+    ConOut(cResponse)
+    ConOut(BoxBottom(cEsc, nInner, "1;31"))
+    ConOut(cEsc + "[2m  " + AllTrim(Str(nElapsed, 10, 1)) + "s response time" + cEsc + "[0m")
+    ConOut("")
+Return Nil
+
+/*/{Protheus.doc} BoxAgentTitle
+    Linha de titulo das caixas de resposta de agente: " AGENT:X  subtitulo".
+@type function
+/*/
+
+/*/{Protheus.doc} BoxAgentTitle
+    Linha de titulo das caixas de resposta de agente: " AGENT:X  subtitulo".
+@type function
+/*/
+Static Function BoxAgentTitle(cEsc, cLabel, cSub, nInner, cColor)
+    Local cPlain   := " " + cLabel + " " + cSub
+    Local cContent := " " + cEsc + "[1;33m" + cLabel + cEsc + "[0m" + " " + cEsc + "[2m" + cSub + cEsc + "[0m"
+Return BoxLine(cEsc, cContent, Len(cPlain), nInner, cColor)
+
+/*/{Protheus.doc} FormatMarkdownForBox
+    Formata Markdown (respostas de LLM) em linhas com borda │...│,
+    tratando cada elemento pelo seu tipo em vez de derramar tudo como
+    texto corrido:
+      - blocos ```codigo``` — sem wordwrap, sem negrito/inline-code,
+        cor propria, separador dim onde estavam as cercas
+      - #/##/### cabecalho — negrito, sem marcador
+      - -/* item / N. item — marcador preservado + indentacao pendurada
+        (linhas de continuacao alinham sob o texto, nao sob o marcador)
+      - linha em branco — paragrafo (BoxLine vazia)
+      - paragrafo comum — marcadores de negrito e codigo inline viram
+        ANSI, depois WordWrapAnsi (ANSI-aware, preserva alinhamento)
+@type function
+/*/
+
+/*/{Protheus.doc} FormatMarkdownForBox
+    Formata Markdown (respostas de LLM) em linhas com borda │...│,
+    tratando cada elemento pelo seu tipo em vez de derramar tudo como
+    texto corrido:
+      - blocos ```codigo``` — sem wordwrap, sem negrito/inline-code,
+        cor propria, separador dim onde estavam as cercas
+      - #/##/### cabecalho — negrito, sem marcador
+      - -/* item / N. item — marcador preservado + indentacao pendurada
+        (linhas de continuacao alinham sob o texto, nao sob o marcador)
+      - linha em branco — paragrafo (BoxLine vazia)
+      - paragrafo comum — marcadores de negrito e codigo inline viram
+        ANSI, depois WordWrapAnsi (ANSI-aware, preserva alinhamento)
+@type function
+/*/
+Static Function FormatMarkdownForBox(cEsc, cText, nInner, cColor)
+    Local aSrc := SplitLines(cText)
+    Local cResult := ""
+    Local nMaxLen := Max(1, nInner - 2)
+    Local lInCode := .F.
+    Local cLine, cTrim, cRest, cMarker, cAnsi
+    Local aWrapped
+    Local i, j, nDigits, nHang
+
+    For i := 1 To Len(aSrc)
+        cLine := aSrc[i]
+        cTrim := AllTrim(cLine)
+
+        If Left(cTrim, 3) == "```"
+            lInCode := !lInCode
+            cResult += BoxLineAuto(cEsc, cEsc + "[2m" + Replicate("─", Min(nMaxLen, 16)) + cEsc + "[0m", nInner, cColor) + Chr(10)
+            Loop
+        EndIf
+
+        If lInCode
+            If Utf8Len(cLine) > nMaxLen
+                cLine := Left(cLine, nMaxLen)  // ponytail: corte bruto se a linha de codigo nao couber; sem hifenizacao
+            EndIf
+            cResult += BoxLineAuto(cEsc, " " + cEsc + "[0;33m" + cLine + cEsc + "[0m", nInner, cColor) + Chr(10)
+            Loop
+        EndIf
+
+        If Empty(cTrim)
+            cResult += BoxLine(cEsc, "", 0, nInner, cColor) + Chr(10)
+            Loop
+        EndIf
+
+        If Left(cTrim, 1) == "#"
+            j := 1
+            While SubStr(cTrim, j, 1) == "#"
+                j++
+            End
+            cRest := AllTrim(SubStr(cTrim, j))
+            aWrapped := WordWrapAnsi(cEsc, cEsc + "[1m" + cRest + cEsc + "[22m", nMaxLen)
+            For j := 1 To Len(aWrapped)
+                cResult += BoxLineAuto(cEsc, " " + aWrapped[j], nInner, cColor) + Chr(10)
+            Next j
+            Loop
+        EndIf
+
+        cMarker := ""
+        If Left(cTrim, 2) == "- " .Or. Left(cTrim, 2) == "* "
+            cMarker := "• "
+            cRest   := SubStr(cTrim, 3)
+        Else
+            nDigits := 0
+            j := 1
+            While SubStr(cTrim, j, 1) $ "0123456789"
+                nDigits++
+                j++
+            End
+            If nDigits > 0 .And. SubStr(cTrim, j, 2) == ". "
+                cMarker := Left(cTrim, j + 1) + " "
+                cRest   := SubStr(cTrim, j + 2)
+            EndIf
+        EndIf
+
+        If !Empty(cMarker)
+            nHang := Utf8Len(cMarker)
+            cAnsi := MdInlineToAnsi(cEsc, cRest)
+            aWrapped := WordWrapAnsi(cEsc, cAnsi, Max(1, nMaxLen - nHang))
+            For j := 1 To Len(aWrapped)
+                If j == 1
+                    cResult += BoxLineAuto(cEsc, " " + cEsc + "[1m" + cMarker + cEsc + "[22m" + aWrapped[j], nInner, cColor) + Chr(10)
+                Else
+                    cResult += BoxLineAuto(cEsc, " " + Replicate(" ", nHang) + aWrapped[j], nInner, cColor) + Chr(10)
+                EndIf
+            Next j
+            Loop
+        EndIf
+
+        cAnsi := MdInlineToAnsi(cEsc, cTrim)
+        aWrapped := WordWrapAnsi(cEsc, cAnsi, nMaxLen)
+        For j := 1 To Len(aWrapped)
+            cResult += BoxLineAuto(cEsc, " " + aWrapped[j], nInner, cColor) + Chr(10)
+        Next j
+    Next i
+
+Return cResult
+
+/*/{Protheus.doc} RunMem0Agent
+@type function
+/*/

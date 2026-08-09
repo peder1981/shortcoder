@@ -106,6 +106,10 @@ Em terminal interativo (não em pipe/redirect), o prompt suporta os atalhos comu
 Requer um checkout do [AdvPP](https://github.com/peder1981/AdvPP) (`ADVPP_SRC` ou rodar de
 dentro do próprio repositório do compilador) e toolchain Go + C (CGO obrigatório).
 
+O fonte é modular: `shortcoder.prw` é apenas o agregador com `#include` dos módulos em
+`src/*.prw` (config, ui, texto, agentes, memória, comandos, modelos e pickers). A compilação
+continua sendo de um único arquivo:
+
 ```bash
 cd ~/Projetos/shortcoder
 advplc build shortcoder.prw -o shortcoder

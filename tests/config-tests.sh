@@ -31,11 +31,11 @@ fi
 
 # Test 2: Config functions compile correctly
 echo "[Test 2] Functions compile correctly"
-grep -q "Static Function LoadConfig" shortcoder.prw && \
-grep -q "Static Function ConfigGet" shortcoder.prw && \
-grep -q "Static Function ConfigSet" shortcoder.prw && \
-grep -q "Static Function SaveConfig" shortcoder.prw && \
-grep -q "Static Function SplitDotPath" shortcoder.prw && \
+grep -q "Static Function LoadConfig" src/sc_config.prw && \
+grep -q "Static Function ConfigGet" src/sc_config.prw && \
+grep -q "Static Function ConfigSet" src/sc_config.prw && \
+grep -q "Static Function SaveConfig" src/sc_config.prw && \
+grep -q "Static Function SplitDotPath" src/sc_config.prw && \
 pass "All 5 config functions present in source" || \
 fail "Missing config functions"
 
