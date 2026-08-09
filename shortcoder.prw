@@ -5,6 +5,7 @@
 // Build: advplc build shortcoder.prw -o <bin>
 
 #include "src/sc_agents.prw"
+#include "src/sc_tools.prw"
 #include "src/sc_commands.prw"
 #include "src/sc_config.prw"
 #include "src/sc_main.prw"

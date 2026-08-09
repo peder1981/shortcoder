@@ -77,44 +77,54 @@ Static Function RunAgnesAgent(cEsc, cPrompt, nWidth, aHistory, oCfg)
     Local cBody, oJ, oChoice
     Local nInner := nWidth - 2
     Local cApiKey := GetEnv("AGNES_API_KEY", "")
+    Local cFinal
 
-    If Empty(cApiKey)
-        cResponse := BoxLineAuto(cEsc, cEsc + "[1;31m[ERROR] AGNES_API_KEY nao configurada" + cEsc + "[0m", nInner, "1;33")
-    Else
-        nStart := Seconds()
-        cBody := '{"model":"agnes-2.5-flash","messages":[{"role":"user","content":"' + JsonEscape(cPrompt) + '"}],"stream":false,"max_tokens":500}'
-
-        FWHTTPHEADER("Authorization", "Bearer " + cApiKey)
-        nStatus := FWHTTPPOST("https://apihub.agnes-ai.com/v1/chat/completions", cBody, "application/json")
-        FWHTTPCLEARHEADERS()
-
-        If nStatus != 200
-            Local cErr := FWHTTPERROR()
-            If !Empty(cErr) .And. At("timeout", Lower(cErr)) > 0
-                cResponse := BoxLineAuto(cEsc, cEsc + "[1;33m[TIMEOUT] Agnes API too slow" + cEsc + "[0m", nInner, "1;33")
-            Else
-                cResponse := BoxLineAuto(cEsc, cEsc + "[1;31m[ERROR] HTTP " + AllTrim(Str(nStatus)) + " — " + Left(cErr, 40) + cEsc + "[0m", nInner, "1;33")
-            EndIf
+    If ConfigGet(oCfg, "agents.agnes.tools_enabled", .T.) .And. !Empty(cApiKey)
+        cFinal := RunAgnesToolLoop(oCfg, cPrompt, cEsc, nWidth)
+        If Left(cFinal, 5) == "[ERR]"
+            cResponse := BoxLineAuto(cEsc, cEsc + "[1;31m[ERROR] " + cFinal + cEsc + "[0m", nInner, "1;33")
         Else
-            cBody := FWHTTPBODY()
-            oJ := JsonObject():New()
-            If oJ:FromJson(cBody)
-                oChoice := oJ["choices"][1]
-                If ValType(oChoice) == "O"
-                    Local cContent := AllTrim(oChoice["message"]["content"])
-                    Local cReasoning := AllTrim(oChoice["message"]["reasoning_content"])
-                    If !Empty(cContent)
-                        cResponse := FormatMarkdownForBox(cEsc, cContent, nInner, "1;33")
-                    ElseIf !Empty(cReasoning)
-                        cResponse := FormatMarkdownForBox(cEsc, cReasoning, nInner, "1;33")
-                    Else
-                        cResponse := BoxLineAuto(cEsc, cEsc + "[2m[NO CONTENT]" + cEsc + "[0m", nInner, "1;33")
-                    EndIf
+            cResponse := FormatMarkdownForBox(cEsc, cFinal, nInner, "1;33")
+        EndIf
+    Else
+        If Empty(cApiKey)
+            cResponse := BoxLineAuto(cEsc, cEsc + "[1;31m[ERROR] AGNES_API_KEY nao configurada" + cEsc + "[0m", nInner, "1;33")
+        Else
+            nStart := Seconds()
+            cBody := '{"model":"agnes-2.5-flash","messages":[{"role":"user","content":"' + JsonEscape(cPrompt) + '"}],"stream":false,"max_tokens":500}'
+
+            FWHTTPHEADER("Authorization", "Bearer " + cApiKey)
+            nStatus := FWHTTPPOST("https://apihub.agnes-ai.com/v1/chat/completions", cBody, "application/json")
+            FWHTTPCLEARHEADERS()
+
+            If nStatus != 200
+                Local cErr := FWHTTPERROR()
+                If !Empty(cErr) .And. At("timeout", Lower(cErr)) > 0
+                    cResponse := BoxLineAuto(cEsc, cEsc + "[1;33m[TIMEOUT] Agnes API too slow" + cEsc + "[0m", nInner, "1;33")
                 Else
-                    cResponse := BoxLineAuto(cEsc, cEsc + "[2m[NO RESPONSE]" + cEsc + "[0m", nInner, "1;33")
+                    cResponse := BoxLineAuto(cEsc, cEsc + "[1;31m[ERROR] HTTP " + AllTrim(Str(nStatus)) + " — " + Left(cErr, 40) + cEsc + "[0m", nInner, "1;33")
                 EndIf
             Else
-                cResponse := BoxLineAuto(cEsc, cEsc + "[1;33m[PARSE ERR]" + cEsc + "[0m", nInner, "1;33")
+                cBody := FWHTTPBODY()
+                oJ := JsonObject():New()
+                If oJ:FromJson(cBody)
+                    oChoice := oJ["choices"][1]
+                    If ValType(oChoice) == "O"
+                        Local cContent := AllTrim(oChoice["message"]["content"])
+                        Local cReasoning := AllTrim(oChoice["message"]["reasoning_content"])
+                        If !Empty(cContent)
+                            cResponse := FormatMarkdownForBox(cEsc, cContent, nInner, "1;33")
+                        ElseIf !Empty(cReasoning)
+                            cResponse := FormatMarkdownForBox(cEsc, cReasoning, nInner, "1;33")
+                        Else
+                            cResponse := BoxLineAuto(cEsc, cEsc + "[2m[NO CONTENT]" + cEsc + "[0m", nInner, "1;33")
+                        EndIf
+                    Else
+                        cResponse := BoxLineAuto(cEsc, cEsc + "[2m[NO RESPONSE]" + cEsc + "[0m", nInner, "1;33")
+                    EndIf
+                Else
+                    cResponse := BoxLineAuto(cEsc, cEsc + "[1;33m[PARSE ERR]" + cEsc + "[0m", nInner, "1;33")
+                EndIf
             EndIf
         EndIf
     EndIf

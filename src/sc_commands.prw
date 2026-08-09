@@ -1,3 +1,16 @@
+/*/{Protheus.doc} RunToolsCmd
+    Comando /tools: hoje apenas "selftest".
+@type function
+/*/
+Static Function RunToolsCmd(cEsc, nWidth, oCfg, cArg)
+    Local cSub := Lower(AllTrim(cArg))
+    If cSub == "selftest"
+        RunToolsSelfTest(cEsc, nWidth, oCfg)
+    Else
+        ConOut(cEsc + "[33mUso: /tools selftest" + cEsc + "[0m")
+    EndIf
+Return
+
 /*/{Protheus.doc} RunConfigCmd
     Processa comandos /config: show, set, reset.
 @type function

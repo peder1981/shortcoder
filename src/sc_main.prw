@@ -114,6 +114,9 @@ User Function Main()
             RefreshBorderStyle(oCfg)
             ShowStatus(cEsc, cModel, cSession, cAgent, cMemUser, nWidth)
             Loop
+        ElseIf Left(Lower(cInput), 6) == "/tools"
+            RunToolsCmd(cEsc, nWidth, oCfg, SubStr(cInput, 8))
+            Loop
         Else
             ShowUserMessage(cEsc, cInput, nWidth)
 
