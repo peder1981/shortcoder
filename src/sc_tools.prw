@@ -923,7 +923,7 @@ Static Function RunAgnesToolLoop(oCfg, cPrompt, cEsc, nWidth)
                 cToolCallId := AllTrim(aCalls[j]["id"])
                 cName := AllTrim(aCalls[j]["function"]["name"])
                 cArgsJson := AllTrim(aCalls[j]["function"]["arguments"])
-                ConOut(cEsc + "[2m  [TOOL] " + cName + " " + Left(cArgsJson, Max(1, nWidth - 20)) + cEsc + "[0m")
+                ConOut(cEsc + "[2;36m  [TOOL] " + cName + " " + Left(cArgsJson, Max(1, nWidth - 20)) + cEsc + "[0m")
                 cJobHandle := FWJOBSTART("ToolExecuteJob", cWorkDir, cName, cArgsJson)
                 cJobRes := WaitForJob(cJobHandle, cEsc)
                 cResult := cJobRes

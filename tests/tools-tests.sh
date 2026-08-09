@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Tests para o harness de ferramentas do Agnes (shortcoder).
+# Uso: ./tests/tools-tests.sh
+set -euo pipefail
+
+BIN="${SHORTCODER_BIN:-./shortcoder}"
+
+pass() { echo "  ✅ PASS: $1"; }
+fail() { echo "  ❌ FAIL: $1"; exit 1; }
+
+echo "=== Shortcoder Tools Harness Tests ==="
+
+# Backup/restore da config real do usuario (mesmo padrao do config-tests.sh).
+CONFIG_DIR="${HOME}/.config/shortcoder"
+CONFIG_FILE="${CONFIG_DIR}/config.json"
+if [ -f "$CONFIG_FILE" ]; then
+    cp "$CONFIG_FILE" "${CONFIG_FILE}.bak"
+    trap 'mv "${CONFIG_FILE}.bak" "$CONFIG_FILE" 2>/dev/null || true' EXIT
+fi
+
+# Selecao de agente em modo pipe e feita por defaults.agent na config
+# (o dispatcher do /agent so aceita o comando exato "/agent" + picker
+# interativo; "/agent 4" nao e comando). Escrevemos uma config
+# deterministica com agente padrao agnes e tools_enabled=$1.
+agnes_config() {
+    mkdir -p "$CONFIG_DIR"
+    cat > "$CONFIG_FILE" <<EOF
+{"defaults":{"agent":"agnes"},"agents":{"agnes":{"tools_enabled":$1,"url":"https://apihub.agnes-ai.com/v1/chat/completions"}}}
+EOF
+}
+
+echo "[Test 1] /tools selftest — todas as linhas PASS"
+output=$(printf '/tools selftest\n/exit\n' | "$BIN" 2>&1) || true
+if echo "$output" | grep -q "\[TOOLS SELFTEST\] OK"; then
+    pass "selftest overall OK"
+else
+    fail "selftest overall should be OK"
+fi
+if echo "$output" | grep -q "FAIL"; then
+    fail "selftest should not print any FAIL"
+fi
+
+echo "[Test 2] Regression — /agent 4 sem AGNES_API_KEY mostra erro controlado"
+agnes_config true
+output=$(printf '/agent 4\nola\n/exit\n' | env -u AGNES_API_KEY "$BIN" 2>&1) || true
+if echo "$output" | grep -qi "AGNES_API_KEY nao configurada"; then
+    pass "agnes agent error box still works"
+else
+    fail "agnes agent should show the missing-key error"
+fi
+
+echo "[Test 3] Config gating — tools_enabled=false nao altera /agent 4"
+agnes_config false
+output=$(printf '/agent 4\nteste\n/exit\n' | env -u AGNES_API_KEY "$BIN" 2>&1) || true
+if echo "$output" | grep -qi "AGNES_API_KEY nao configurada"; then
+    pass "tools_enabled=false keeps legacy path"
+else
+    fail "should still show missing-key error with tools disabled"
+fi

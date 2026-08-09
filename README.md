@@ -46,6 +46,7 @@ Cada release traz um `checksums.txt` (SHA-256) para conferir a integridade do do
 /history   — Mostra historico de conversas
 /clear     — Nova sessao (limpa historico)
 /help      — Esta ajuda
+/tools selftest — Auto-teste do harness de ferramentas do Agnes
 /exit      — Sair
 ```
 
@@ -75,6 +76,15 @@ Valores configuraveis:
 | `theme.banner_style` | string | `ascii` | `ascii` ou `text` |
 | `routing.ernesto_keywords` | array | lista completa | Palavras-chave para roteamento ernesto |
 | `features.history_max_entries` | int | `100` | Limite de entradas no historico |
+| `agents.agnes.tools_enabled` | bool | `true` | Habilita o harness de ferramentas do Agnes |
+| `agents.agnes.tools_max_tokens` | int | `4096` | max_tokens nas chamadas com ferramentas |
+| `agents.agnes.workdir` | string | `$HOME` | Diretorio de trabalho (validado pelo IsWithinWorkdir) |
+| `agents.agnes.max_tool_iterations` | int | `12` | Limite de iteracoes do loop tool_calls |
+| `agents.agnes.tool_timeout` | int | `60` | Timeout (s) de cada ferramenta de shell |
+| `agents.agnes.max_tool_output` | int | `8000` | Cap de caracteres por resultado de ferramenta |
+| `agents.agnes.max_history` | int | `60` | Limite de mensagens na historia do loop |
+| `agents.agnes.load_skills` | bool | `true` | Indexa skills_dir no system prompt |
+| `agents.agnes.skills_dir` | string | `$HOME/.claude/skills` | Diretorio de SKILL.md para load_skill |
 
 ## Atalhos de teclado
 
@@ -100,6 +110,54 @@ Em terminal interativo (não em pipe/redirect), o prompt suporta os atalhos comu
 | ernesto | `:9081/v1/chat` | >30s (timeout) | RAG + contexto |
 | agnes | `apihub.agnes-ai.com/v1/chat/completions` | remoto (cloud) | Agnes 2.5 Flash — requer `AGNES_API_KEY` (ver [docs](https://wiki.agnes-ai.com/en/docs/agnes-25-flash)) |
 | orchestrator | Agnes decide + `:11434` local + Agnes revisa | ~2 chamadas remotas + 1 local (async) | Agnes 2.5 Flash roteia a pergunta para o melhor modelo Ollama local (via job assíncrono do AdvPP) e revisa a resposta antes de exibir. Requer `AGNES_API_KEY` e Ollama local rodando. |
+
+## Ferramentas do Agnes
+
+Quando `agents.agnes.tools_enabled` está habilitado (padrão), o agente Agnes
+(selecionado via `/agent` → opção 4, ou `defaults.agent: "agnes"`) roda num
+loop de ferramentas: o modelo decide que ferramenta chamar, o shortcoder
+executa a ferramenta num job isolado (`FWJOBSTART` → `FWJOBDONE` →
+`FWJOBPOLL`) e devolve o resultado de volta ao modelo, até chegar na resposta
+final.
+
+As **11 ferramentas** disponíveis:
+
+| Ferramenta | Descricao |
+|------------|-----------|
+| `read_file` | Le um arquivo dentro do workdir |
+| `write_file` | Cria/sobrescreve um arquivo dentro do workdir |
+| `edit_file` | Substitui a primeira ocorrencia de `old_string` por `new_string` |
+| `bash` | Executa um comando de shell no workdir |
+| `glob` | Lista arquivos que casam com um glob (via `find`) |
+| `grep` | Busca regex nos arquivos do workdir |
+| `list_dir` | Lista um diretorio (1 nivel) |
+| `rag_search` | Consulta a base vetorial X-Polio (`agents.ernesto.url`) |
+| `mem0_search` | Busca memorias cross-agent (listagem por usuario) |
+| `web_fetch` | HTTP GET de uma URL |
+| `load_skill` | Carrega `<skills_dir>/<name>/SKILL.md` |
+
+Chaves de configuracao (`agents.agnes.*`): `tools_enabled`, `tools_max_tokens`,
+`workdir`, `max_tool_iterations`, `tool_timeout`, `max_tool_output`,
+`max_history`, `load_skills`, `skills_dir`. Todas tem fallback no
+`ConfigGet`, entao configs existentes funcionam sem migracao.
+
+### Modelo de seguranca
+
+- **Caminhos**: toda ferramenta de arquivo valida o caminho com
+  `IsWithinWorkdir(cWorkDir, cPath)` antes de tocar no disco. Aceita absolutos
+  sob o workdir e relativos (normalizados contra o workdir); rejeita `..` acima
+  do workdir e absolutos fora dele.
+- **Shell**: `bash`, `glob` e `grep` executam comandos no workdir (`cd`). O
+  modelo controla o comando — sao confiaveis **por convencao**, nao por
+  sandbox. Limitacao de seguranca documentada.
+- **Nenhuma ferramenta expoe rede/UI**: a VM do job retorna apenas string, e o
+  loop exibe na VM principal.
+
+### Selftest
+
+`/tools selftest` roda o auto-teste do harness: parse do JSON de definicoes,
+`IsWithinWorkdir` (aceite/recusa), roundtrip write/read/edit, shell tools e
+`TruncateHistory`. Tambem automatizado em `tests/tools-tests.sh`.
 
 ## Como Compilar (a partir do fonte)
 
@@ -142,6 +200,10 @@ printf '/mem0 add "teste"\n/mem0 list\n/exit\n' | ./shortcoder
 
 # Testar historico
 printf 'ola\n/history\n/exit\n' | ./shortcoder
+
+# Testar harness de ferramentas (selftest + regressao)
+./tests/config-tests.sh
+./tests/tools-tests.sh
 ```
 
 ## Comparacao com Versoes Anteriores

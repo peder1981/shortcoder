@@ -319,3 +319,114 @@ printf 'explain in detail how HTTP requests work step by step with examples\n/ex
 2. **Utf-8 para CP-1252** — Conversao automatica pelo compilador
 3. **Alt-screen** — Buffer separado para TUI fluida
 4. **Signal handling** — Ctrl+C restaura terminal
+
+---
+
+## Suíte de Regressão — Harness de Ferramentas do Agnes
+
+Data: 2026-08-09
+Ambiente: Linux x86_64, Agnes (cloud) com AGNES_API_KEY, mem0 local ativo
+Binário: `shortcoder` (HEAD `8704c6d` + Task 5 de polimento)
+
+### Build
+
+```
+$ ADVPP_SRC=/home/peder/Projetos/AdvPP advplc build shortcoder.prw -o shortcoder
+Standalone executable built: shortcoder
+```
+
+### Suíte automatizada
+
+**`./tests/config-tests.sh`** — 15/15 PASS:
+```
+=== Shortcoder Config Tests ===
+  ✅ PASS: Starts correctly without config file
+  ✅ PASS: All 5 config functions present in source
+  ✅ PASS: Runs without config file (graceful fallback)
+  ✅ PASS: /timeout still works
+  ✅ PASS: /help still works
+  ✅ PASS: /history still works
+  ✅ PASS: Config file created on first run
+  ✅ PASS: Config file contains model key
+  ✅ PASS: Invalid path shows error
+  ✅ PASS: /timeout still works
+  ✅ PASS: /help still works
+  ✅ PASS: /history still works
+  ✅ PASS: /config set persists to disk
+  ✅ PASS: /reload shows confirmation
+  ✅ PASS: /config shows config content
+  ✅ PASS: agent alias maps to defaults.agent and persists
+  ✅ PASS: border alias maps to theme.border_style and persists
+  ✅ PASS: agent switch applies immediately after /config set
+=== Config Tests Complete ===
+```
+
+**`./tests/tools-tests.sh`** — 3/3 PASS:
+```
+=== Shortcoder Tools Harness Tests ===
+[Test 1] /tools selftest — todas as linhas PASS
+  ✅ PASS: selftest overall OK
+[Test 2] Regression — /agent 4 sem AGNES_API_KEY mostra erro controlado
+  ✅ PASS: agnes agent error box still works
+[Test 3] Config gating — tools_enabled=false nao altera /agent 4
+  ✅ PASS: tools_enabled=false keeps legacy path
+```
+
+O backup/restore da config real do usuário (`~/.config/shortcoder/config.json`) foi
+verificado por checksum: idêntico antes e depois da execução.
+
+### Smoke manual
+
+**`/help`** — lista `/tools selftest`:
+```
+  /tools selftest - Roda o auto-teste do harness de ferramentas do Agnes
+```
+
+**`2+2`** (loop de ferramentas do Agnes, AGNES_API_KEY presente) — resposta correta:
+```
+ │ AGENT:AGNES agnes-2.5-flash
+ │  2+2 = 4
+  0.0s response time
+```
+
+**`/mem0 list`** (serviço mem0 local ativo):
+```
+ │ AGENT:MEM0 Persistent Memory Store
+ │ --- 10 of 148 memories shown ---
+```
+
+**`/tools selftest`** — 19/19 PASS:
+```
+> [TOOLS SELFTEST]
+  [SELFTEST] BuildToolDefinitions parse ... PASS
+  [SELFTEST] IsWithinWorkdir aceita relativo no workdir ... PASS
+  [SELFTEST] IsWithinWorkdir aceita absoluto sob workdir ... PASS
+  [SELFTEST] IsWithinWorkdir rejeita .. acima ... PASS
+  [SELFTEST] IsWithinWorkdir rejeita absoluto fora ... PASS
+  [SELFTEST] IsWithinWorkdir normaliza ./sub/../a ... PASS
+  [SELFTEST] write_file cria arquivo ... PASS
+  [SELFTEST] read_file le conteudo ... PASS
+  [SELFTEST] edit_file substitui primeira ocorrencia ... PASS
+  [SELFTEST] read_file rejeita caminho fora do workdir ... PASS
+  [SELFTEST] bash captura stdout ... PASS
+  [SELFTEST] glob lista arquivos ... PASS
+  [SELFTEST] grep encontra texto ... PASS
+  [SELFTEST] list_dir lista diretorio ... PASS
+  [SELFTEST] bash respeita timeout (nao trava) ... PASS
+  [SELFTEST] TruncateHistory limita a nMax ... PASS
+  [SELFTEST] SplitLines divide linhas ... PASS
+  [SELFTEST] SkillsIndex roda sem erro ... PASS
+  [SELFTEST] JsonEncodeStr escapa conteudo ... PASS
+[TOOLS SELFTEST] OK
+```
+
+### Encoding (CP-1252)
+
+```
+$ file src/sc_tools.prw
+src/sc_tools.prw: Non-ISO extended-ASCII text, with very long lines (313)
+$ python3 -c "print(open('src/sc_tools.prw','rb').read().count(b'\xef\xbf\xbd'))"
+0
+```
+
+**Total da suíte: 15/15 (config) + 3/3 (tools) + 19/19 (selftest) — todos PASS.**

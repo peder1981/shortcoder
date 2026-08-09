@@ -103,6 +103,7 @@ advplc build shortcoder.prw -o shortcoder
 | `/history` | Mostra historico de turnos | — |
 | `/clear` | Nova sessao (limpa historico) | — |
 | `/help` | Esta ajuda | — |
+| `/tools selftest` | Auto-teste do harness de ferramentas do Agnes | — |
 | `/exit` | Sair do programa | — |
 
 ### Orquestracao Automatica
@@ -126,6 +127,54 @@ O sistema detecta automaticamente perguntas sobre:
 - **Modulos**: X-Polio, mata, finan
 - **Tabelas**: se1, sa1, sb1, sc1, sd1, sf1, sg1, sh1
 - **Funcoes**: d_e_l_e_t_, xfilial, fwexecstatement, tcquery, dbquery
+
+### Ferramentas do Agnes
+
+Quando `agents.agnes.tools_enabled` esta habilitado (padrao), o agente Agnes
+(selecionado via `/agent` → opcao 4, ou `defaults.agent: "agnes"`) roda num
+loop de ferramentas: o modelo decide que ferramenta chamar, o shortcoder
+executa a ferramenta num job isolado (`FWJOBSTART` → `FWJOBDONE` →
+`FWJOBPOLL`) e devolve o resultado de volta ao modelo, ate chegar na resposta
+final.
+
+As **11 ferramentas** disponiveis:
+
+| Ferramenta | Descricao |
+|------------|-----------|
+| `read_file` | Le um arquivo dentro do workdir |
+| `write_file` | Cria/sobrescreve um arquivo dentro do workdir |
+| `edit_file` | Substitui a primeira ocorrencia de `old_string` por `new_string` |
+| `bash` | Executa um comando de shell no workdir |
+| `glob` | Lista arquivos que casam com um glob (via `find`) |
+| `grep` | Busca regex nos arquivos do workdir |
+| `list_dir` | Lista um diretorio (1 nivel) |
+| `rag_search` | Consulta a base vetorial X-Polio (`agents.ernesto.url`) |
+| `mem0_search` | Busca memorias cross-agent (listagem por usuario) |
+| `web_fetch` | HTTP GET de uma URL |
+| `load_skill` | Carrega `<skills_dir>/<name>/SKILL.md` |
+
+Chaves de configuracao (`agents.agnes.*`): `tools_enabled`, `tools_max_tokens`,
+`workdir`, `max_tool_iterations`, `tool_timeout`, `max_tool_output`,
+`max_history`, `load_skills`, `skills_dir`. Todas tem fallback no `ConfigGet`,
+entao configs existentes funcionam sem migracao.
+
+#### Modelo de seguranca
+
+- **Caminhos**: toda ferramenta de arquivo valida o caminho com
+  `IsWithinWorkdir(cWorkDir, cPath)` antes de tocar no disco. Aceita absolutos
+  sob o workdir e relativos (normalizados contra o workdir); rejeita `..` acima
+  do workdir e absolutos fora dele.
+- **Shell**: `bash`, `glob` e `grep` executam comandos no workdir (`cd`). O
+  modelo controla o comando — sao confiaveis **por convencao**, nao por
+  sandbox. Limitacao de seguranca documentada.
+- **Nenhuma ferramenta expoe rede/UI**: a VM do job retorna apenas string, e o
+  loop exibe na VM principal.
+
+#### Selftest
+
+`/tools selftest` roda o auto-teste do harness: parse do JSON de definicoes,
+`IsWithinWorkdir` (aceite/recusa), roundtrip write/read/edit, shell tools e
+`TruncateHistory`. Tambem automatizado em `tests/tools-tests.sh`.
 
 ---
 
@@ -285,6 +334,10 @@ printf '/mem0 add "teste"\n/mem0 list\n/exit\n' | ./shortcoder
 
 # Teste 5: Orquestracao
 printf 'o que e o campo A1_COD?\n/exit\n' | ./shortcoder
+
+# Testes automatizados (config + harness de ferramentas)
+./tests/config-tests.sh
+./tests/tools-tests.sh
 ```
 
 ---
