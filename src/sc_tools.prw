@@ -86,7 +86,7 @@ Return cT
 /*/{Protheus.doc} ToolExecuteJob
     Funcao-alvo de FWJOBSTART: roda em VM isolado, executa UMA ferramenta e
     retorna o resultado como string pura (ou "[ERR] <detalhe>" em falha).
-    Sem UI aqui ï¿½ quem exibe e RunAgnesToolLoop, depois de FWJOBPOLL.
+    Sem UI aqui — quem exibe e RunAgnesToolLoop, depois de FWJOBPOLL.
 @type function
 @param cWorkDir, character, diretorio de trabalho (absoluto)
 @param cToolName, character, nome da ferramenta
@@ -94,44 +94,276 @@ Return cT
 @return character, resultado ou "[ERR] ..."
 /*/
 Static Function ToolExecuteJob(cWorkDir, cToolName, cArgsJson)
-    Local cErr := ""
+    Local aErr := {}
     Local cRes := ""
     If cToolName == "read_file"
-        cRes := ToolReadFile(cWorkDir, cArgsJson, @cErr)
+        cRes := ToolReadFile(cWorkDir, cArgsJson, aErr)
     ElseIf cToolName == "write_file"
-        cRes := ToolWriteFile(cWorkDir, cArgsJson, @cErr)
+        cRes := ToolWriteFile(cWorkDir, cArgsJson, aErr)
     ElseIf cToolName == "edit_file"
-        cRes := ToolEditFile(cWorkDir, cArgsJson, @cErr)
+        cRes := ToolEditFile(cWorkDir, cArgsJson, aErr)
     ElseIf cToolName == "bash"
-        cRes := ToolBash(cWorkDir, cArgsJson, @cErr)
+        cRes := ToolBash(cWorkDir, cArgsJson, aErr)
     ElseIf cToolName == "glob"
-        cRes := ToolGlob(cWorkDir, cArgsJson, @cErr)
+        cRes := ToolGlob(cWorkDir, cArgsJson, aErr)
     ElseIf cToolName == "grep"
-        cRes := ToolGrep(cWorkDir, cArgsJson, @cErr)
+        cRes := ToolGrep(cWorkDir, cArgsJson, aErr)
     ElseIf cToolName == "list_dir"
-        cRes := ToolListDir(cWorkDir, cArgsJson, @cErr)
+        cRes := ToolListDir(cWorkDir, cArgsJson, aErr)
     ElseIf cToolName == "rag_search"
-        cRes := ToolRagSearch(cWorkDir, cArgsJson, @cErr)
+        cRes := ToolRagSearch(cWorkDir, cArgsJson, aErr)
     ElseIf cToolName == "mem0_search"
-        cRes := ToolMem0Search(cWorkDir, cArgsJson, @cErr)
+        cRes := ToolMem0Search(cWorkDir, cArgsJson, aErr)
     ElseIf cToolName == "web_fetch"
-        cRes := ToolWebFetch(cWorkDir, cArgsJson, @cErr)
+        cRes := ToolWebFetch(cWorkDir, cArgsJson, aErr)
     ElseIf cToolName == "load_skill"
-        cRes := ToolLoadSkill(cWorkDir, cArgsJson, @cErr)
+        cRes := ToolLoadSkill(cWorkDir, cArgsJson, aErr)
     Else
         Return "[ERR] ferramenta desconhecida: " + cToolName
     EndIf
-    If !Empty(cErr)
-        Return "[ERR] " + cErr
+    If Len(aErr) > 0
+        Return "[ERR] " + aErr[1]
     EndIf
 Return cRes
 
-Static Function ToolReadFile(cWorkDir, cArgsJson, cErr)   // TODO(Task2)
-Return ""
-Static Function ToolWriteFile(cWorkDir, cArgsJson, cErr)  // TODO(Task2)
-Return ""
-Static Function ToolEditFile(cWorkDir, cArgsJson, cErr)   // TODO(Task2)
-Return ""
+/*/{Protheus.doc} ResolvePath
+    Resolve cPath para um caminho absoluto normalizado. Se relativo, resolve
+    contra cWorkDir (NAO contra PWD — o agente trabalha no workdir).
+    Ex: ResolvePath("/tmp/w", "a.txt") -> "/tmp/w/a.txt"; absoluto retorna
+    NormalizePath(cPath).
+@type function
+@return character
+/*/
+Static Function ResolvePath(cWorkDir, cPath)
+    If Left(cPath, 1) == "/"
+        Return NormalizePath(cPath)
+    EndIf
+Return NormalizePath(cWorkDir + "/" + cPath)
+
+/*/{Protheus.doc} IsWithinWorkdir
+    Garante que cPath resolve para dentro de cWorkDir (absoluto) ou um de seus
+    subdiretorios. Aceita absoluto sob workdir e relativo (apos normalizacao).
+    Rejeita ".." acima do workdir e absolutos fora.
+@type function
+@return logical
+/*/
+Static Function IsWithinWorkdir(cWorkDir, cPath)
+    Local cBase, cNorm
+    If Empty(cPath)
+        Return .F.
+    EndIf
+    cBase := NormalizePath(AbsPath(cWorkDir))
+    cNorm := ResolvePath(cWorkDir, cPath)
+    If cNorm == cBase
+        Return .T.
+    EndIf
+Return Left(cNorm, Len(cBase) + 1) == cBase + "/"
+
+/*/{Protheus.doc} AbsPath
+    Converte caminho para absoluto normalizado; se relativo, prefixa PWD.
+@type function
+@return character
+/*/
+Static Function AbsPath(cPath)
+    Local cRes
+    If Left(cPath, 1) == "/"
+        cRes := NormalizePath(cPath)
+    Else
+        cRes := NormalizePath(GetEnv("PWD", ".") + "/" + cPath)
+    EndIf
+Return cRes
+
+/*/{Protheus.doc} NormalizePath
+    Normaliza um caminho resolvendo "." e ".." por segmento.
+    Ex: "/a/b/../c" -> "/a/c"; "./x" -> "x"; "/.." -> "/"
+@type function
+@return character
+/*/
+Static Function NormalizePath(cPath)
+    Local aParts := SplitPath(cPath)
+    Local aSeg := {}
+    Local i, cSeg
+    Local cResult := ""
+    Local lAbs := (Left(cPath, 1) == "/")
+    For i := 1 To Len(aParts)
+        cSeg := aParts[i]
+        If cSeg == ".."
+            If Len(aSeg) > 0
+                ASize(aSeg, Len(aSeg) - 1)
+            EndIf
+        ElseIf cSeg == "." .Or. Empty(cSeg)
+            Loop
+        Else
+            aAdd(aSeg, cSeg)
+        EndIf
+    Next i
+    For i := 1 To Len(aSeg)
+        If i > 1
+            cResult += "/"
+        EndIf
+        cResult += aSeg[i]
+    Next i
+    If lAbs
+        cResult := "/" + cResult
+    ElseIf Empty(cResult)
+        cResult := "."
+    EndIf
+Return cResult
+
+/*/{Protheus.doc} SplitPath
+    Divide um caminho em segmentos por "/" (ignora separadores vazios).
+    Ex: "/a//b/" -> {"a","b"}
+@type function
+@return array de character
+/*/
+Static Function SplitPath(cPath)
+    Local aParts := {}
+    Local cPart := ""
+    Local nLen := Len(cPath)
+    Local i, cChar
+    For i := 1 To nLen
+        cChar := SubStr(cPath, i, 1)
+        If cChar == "/"
+            If !Empty(cPart)
+                aAdd(aParts, cPart)
+                cPart := ""
+            EndIf
+        Else
+            cPart := cPart + cChar
+        EndIf
+    Next i
+    If !Empty(cPart)
+        aAdd(aParts, cPart)
+    EndIf
+Return aParts
+
+/*/{Protheus.doc} ReplaceFirst
+    Substitui apenas a primeira ocorrencia de cOld por cNew em cSrc.
+    Seta aFound via array out-param (aAdd .T. quando cOld encontrado) —
+    referencia por valor nao propaga no AdvPP.
+@type function
+@return character
+/*/
+Static Function ReplaceFirst(cSrc, cOld, cNew, aFound)
+    Local nPos := At(cOld, cSrc)
+    If nPos == 0
+        Return cSrc
+    EndIf
+    aAdd(aFound, .T.)
+Return SubStr(cSrc, 1, nPos - 1) + cNew + SubStr(cSrc, nPos + Len(cOld))
+
+/*/{Protheus.doc} ToolReadFile
+    read_file: valida caminho contra workdir e retorna o conteudo (cap por
+    max_tool_output).
+@type function
+@return character, conteudo ou ""
+/*/
+Static Function ToolReadFile(cWorkDir, cArgsJson, aErr)
+    Local oArgs := JsonObject():New()
+    Local lArgsOk := oArgs:FromJson(cArgsJson)
+    Local cPath := ""
+    Local cAbs, cContent, nMax
+    If lArgsOk
+        cPath := AllTrim(oArgs["path"])
+    EndIf
+    If Empty(cPath)
+        aAdd(aErr, "read_file: parametro path obrigatorio")
+        Return ""
+    EndIf
+    If !IsWithinWorkdir(cWorkDir, cPath)
+        aAdd(aErr, "read_file: caminho fora do workdir: " + cPath)
+        Return ""
+    EndIf
+    cAbs := ResolvePath(cWorkDir, cPath)
+    If !File(cAbs)
+        aAdd(aErr, "read_file: arquivo nao existe: " + cPath)
+        Return ""
+    EndIf
+    cContent := MemoRead(cAbs)
+    nMax := ConfigGet(LoadConfig(), "agents.agnes.max_tool_output", 8000)
+    If Len(cContent) > nMax
+        cContent := SubStr(cContent, 1, nMax) + "...[truncado]"
+    EndIf
+Return cContent
+
+/*/{Protheus.doc} ToolWriteFile
+    write_file: cria/sobrescreve arquivo (workdir-validado).
+@type function
+@return character, confirmacao
+/*/
+Static Function ToolWriteFile(cWorkDir, cArgsJson, aErr)
+    Local oArgs := JsonObject():New()
+    Local lArgsOk := oArgs:FromJson(cArgsJson)
+    Local cPath := ""
+    Local cContent := ""
+    Local cAbs
+    If lArgsOk
+        cPath := AllTrim(oArgs["path"])
+        cContent := oArgs["content"]
+    EndIf
+    If Empty(cPath)
+        aAdd(aErr, "write_file: parametro path obrigatorio")
+        Return ""
+    EndIf
+    If ValType(cContent) != "C"
+        cContent := ""
+    EndIf
+    If !IsWithinWorkdir(cWorkDir, cPath)
+        aAdd(aErr, "write_file: caminho fora do workdir: " + cPath)
+        Return ""
+    EndIf
+    cAbs := ResolvePath(cWorkDir, cPath)
+    If !MemoWrite(cAbs, cContent)
+        aAdd(aErr, "write_file: falha ao gravar: " + cPath)
+        Return ""
+    EndIf
+Return "OK: " + AllTrim(Str(Len(cContent))) + " bytes em " + cPath
+
+/*/{Protheus.doc} ToolEditFile
+    edit_file: substitui a 1a ocorrencia de old_string por new_string.
+@type function
+@return character, confirmacao
+/*/
+Static Function ToolEditFile(cWorkDir, cArgsJson, aErr)
+    Local oArgs := JsonObject():New()
+    Local lArgsOk := oArgs:FromJson(cArgsJson)
+    Local cPath := ""
+    Local cOld := ""
+    Local cNew := ""
+    Local cAbs, cContent, cNewContent, aFound
+    If lArgsOk
+        cPath := AllTrim(oArgs["path"])
+        cOld := oArgs["old_string"]
+        cNew := oArgs["new_string"]
+    EndIf
+    If Empty(cPath) .Or. Empty(cOld)
+        aAdd(aErr, "edit_file: parametros path e old_string obrigatorios")
+        Return ""
+    EndIf
+    If ValType(cNew) != "C"
+        cNew := ""
+    EndIf
+    If !IsWithinWorkdir(cWorkDir, cPath)
+        aAdd(aErr, "edit_file: caminho fora do workdir: " + cPath)
+        Return ""
+    EndIf
+    cAbs := ResolvePath(cWorkDir, cPath)
+    If !File(cAbs)
+        aAdd(aErr, "edit_file: arquivo nao existe: " + cPath)
+        Return ""
+    EndIf
+    cContent := MemoRead(cAbs)
+    Local aFound := {}
+    cNewContent := ReplaceFirst(cContent, cOld, cNew, aFound)
+    If Len(aFound) == 0
+        aAdd(aErr, "edit_file: old_string nao encontrado em: " + cPath)
+        Return ""
+    EndIf
+    If !MemoWrite(cAbs, cNewContent)
+        aAdd(aErr, "edit_file: falha ao gravar: " + cPath)
+        Return ""
+    EndIf
+Return "OK: edit aplicado em " + cPath
 Static Function ToolBash(cWorkDir, cArgsJson, cErr)       // TODO(Task3)
 Return ""
 Static Function ToolGlob(cWorkDir, cArgsJson, cErr)       // TODO(Task3)
@@ -224,15 +456,38 @@ Static Function RunToolsSelfTest(cEsc, nWidth, oCfg)
     Local lOk := .T.
     ConOut(cEsc + "[1;34m[TOOLS SELFTEST]" + cEsc + "[0m")
     // BuildToolDefinitions parse (FromJson retorna Bool e rejeita array
-    // top-level â€” envelopa num objeto para validar o array de tools)
+    // top-level — envelopa num objeto para validar o array de tools)
     Local cDefs := BuildToolDefinitions(oCfg)
     Local oDefs := JsonObject():New()
     Local lParse := oDefs:FromJson('{"tools":' + cDefs + '}')
-    TSReport(cEsc, "BuildToolDefinitions parse", lParse)
+    lOk := lOk .And. TSReport(cEsc, "BuildToolDefinitions parse", lParse)
     If !lParse
         ConOut(cEsc + "[31m    tools JSON invalido: " + Left(cDefs, 200) + cEsc + "[0m")
         lOk := .F.
     EndIf
+    // IsWithinWorkdir
+    lOk := lOk .And. TSReport(cEsc, "IsWithinWorkdir aceita relativo no workdir", IsWithinWorkdir("/tmp/sc-selftest", "a.txt"))
+    lOk := lOk .And. TSReport(cEsc, "IsWithinWorkdir aceita absoluto sob workdir", IsWithinWorkdir("/tmp/sc-selftest", "/tmp/sc-selftest/sub/x.prw"))
+    lOk := lOk .And. TSReport(cEsc, "IsWithinWorkdir rejeita .. acima", !IsWithinWorkdir("/tmp/sc-selftest", "../x"))
+    lOk := lOk .And. TSReport(cEsc, "IsWithinWorkdir rejeita absoluto fora", !IsWithinWorkdir("/tmp/sc-selftest", "/etc/passwd"))
+    lOk := lOk .And. TSReport(cEsc, "IsWithinWorkdir normaliza ./sub/../a", IsWithinWorkdir("/tmp/sc-selftest", "./sub/../a.txt"))
+
+    // write/read roundtrip
+    WAITRUN("mkdir -p /tmp/sc-selftest")
+    Local aErrW := {}
+    Local cW := ToolWriteFile("/tmp/sc-selftest", '{"path":"hello.txt","content":"ola mundo"}', aErrW)
+    lOk := lOk .And. TSReport(cEsc, "write_file cria arquivo", Len(aErrW) == 0)
+    Local aErrR := {}
+    Local cR := ToolReadFile("/tmp/sc-selftest", '{"path":"hello.txt"}', aErrR)
+    lOk := lOk .And. TSReport(cEsc, "read_file le conteudo", (cR == "ola mundo"))
+    Local aErrE := {}
+    Local cE := ToolEditFile("/tmp/sc-selftest", '{"path":"hello.txt","old_string":"mundo","new_string":"Agnes"}', aErrE)
+    Local aErrR2 := {}
+    Local cR2 := ToolReadFile("/tmp/sc-selftest", '{"path":"hello.txt"}', aErrR2)
+    lOk := lOk .And. TSReport(cEsc, "edit_file substitui primeira ocorrencia", (cR2 == "ola Agnes"))
+    Local aErrO := {}
+    ToolReadFile("/tmp/sc-selftest", '{"path":"../outside.txt"}', aErrO)
+    lOk := lOk .And. TSReport(cEsc, "read_file rejeita caminho fora do workdir", Len(aErrO) > 0)
     ConOut(cEsc + "[1;34m[TOOLS SELFTEST] " + If(lOk, "OK", "FALHOU") + cEsc + "[0m")
 Return
 
@@ -242,4 +497,4 @@ Return
 /*/
 Static Function TSReport(cEsc, cLabel, lOk)
     ConOut(cEsc + "[2m  [SELFTEST] " + cLabel + " ... " + If(lOk, "PASS", "FAIL") + cEsc + "[0m")
-Return
+Return lOk
