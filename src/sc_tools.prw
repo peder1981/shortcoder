@@ -86,7 +86,7 @@ Return cT
 /*/{Protheus.doc} ToolExecuteJob
     Funcao-alvo de FWJOBSTART: roda em VM isolado, executa UMA ferramenta e
     retorna o resultado como string pura (ou "[ERR] <detalhe>" em falha).
-    Sem UI aqui — quem exibe e RunAgnesToolLoop, depois de FWJOBPOLL.
+    Sem UI aqui ï¿½ quem exibe e RunAgnesToolLoop, depois de FWJOBPOLL.
 @type function
 @param cWorkDir, character, diretorio de trabalho (absoluto)
 @param cToolName, character, nome da ferramenta
@@ -223,10 +223,11 @@ Return AllTrim(cContent)
 Static Function RunToolsSelfTest(cEsc, nWidth, oCfg)
     Local lOk := .T.
     ConOut(cEsc + "[1;34m[TOOLS SELFTEST]" + cEsc + "[0m")
-    // BuildToolDefinitions parse
+    // BuildToolDefinitions parse (FromJson retorna Bool e rejeita array
+    // top-level â€” envelopa num objeto para validar o array de tools)
     Local cDefs := BuildToolDefinitions(oCfg)
-    Local oDefs := JsonObject():FromJson(cDefs)
-    Local lParse := (oDefs != Nil)
+    Local oDefs := JsonObject():New()
+    Local lParse := oDefs:FromJson('{"tools":' + cDefs + '}')
     TSReport(cEsc, "BuildToolDefinitions parse", lParse)
     If !lParse
         ConOut(cEsc + "[31m    tools JSON invalido: " + Left(cDefs, 200) + cEsc + "[0m")
