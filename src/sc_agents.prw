@@ -1,3 +1,40 @@
+/*/{Protheus.doc} OllamaSetKeepAlive
+    Dispara um /api/generate sem "prompt" — o Ollama interpreta isso como
+    pedido de load/unload puro (nao gera texto, so ajusta o keep_alive do
+    modelo em memoria). cKeepAliveJson vai cru no body: '"30m"' pra manter
+    carregado, "0" pra descarregar imediatamente. Melhor esforco: erro de
+    rede (Ollama fora do ar) e silenciosamente ignorado, nunca interrompe
+    o fluxo do harness por causa de um preload/unload.
+@type function
+/*/
+Static Function OllamaSetKeepAlive(cModel, cKeepAliveJson)
+    Local cBody := '{"model":"' + cModel + '","keep_alive":' + cKeepAliveJson + '}'
+    FWHTTPTIMEOUT(60)
+    FWHTTPPOST("http://127.0.0.1:11434/api/generate", cBody, "application/json")
+Return Nil
+
+/*/{Protheus.doc} OllamaPreload
+    Carrega cModel na memoria do Ollama antes da primeira mensagem real,
+    usando o mesmo agents.ollama.keep_alive da config (default 30m) —
+    assim o modelo ja fica quente pelo tempo normal de sessao, sem exigir
+    configuracao separada so pro preload.
+@type function
+/*/
+Static Function OllamaPreload(cModel, oCfg)
+    OllamaSetKeepAlive(cModel, '"' + ConfigGet(oCfg, "agents.ollama.keep_alive", "30m") + '"')
+Return Nil
+
+/*/{Protheus.doc} OllamaUnload
+    Forca o descarregamento imediato de cModel da memoria do Ollama
+    (keep_alive:0). Usado ao trocar de modelo via /model (descarrega o
+    antigo antes de carregar o novo) e ao sair do harness (nao deixa o
+    processo do Ollama com um modelo pesado ocupando RAM/VRAM a toa).
+@type function
+/*/
+Static Function OllamaUnload(cModel)
+    OllamaSetKeepAlive(cModel, "0")
+Return Nil
+
 /*/{Protheus.doc} OllamaCoreCall
     Chamada HTTP pura ao Ollama local, sem nenhum ConOut/Box. Devolve
     {lOk, cContent, cKind, cDetail}: lOk indica sucesso; cContent traz o

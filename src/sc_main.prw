@@ -43,6 +43,9 @@ User Function Main()
     ShowBBSHeader(cEsc, nWidth, oCfg)
     ShowStatus(cEsc, cModel, cSession, cAgent, cMemUser, nWidth)
 
+    ConOut(cEsc + "[2m  Carregando " + cModel + " em memoria..." + cEsc + "[0m")
+    OllamaPreload(cModel, oCfg)
+
     While .T.
         cInput := ConIn(cEsc + "[1;33m>" + cEsc + "[0m ")
 
@@ -66,7 +69,13 @@ User Function Main()
             ShowStatus(cEsc, cModel, cSession, cAgent, cMemUser, nWidth)
             Loop
         ElseIf Lower(cInput) == "/model"
+            Local cOldModel := cModel
             cModel := PickModel(cEsc, aModels, cModel, nWidth)
+            If cModel != cOldModel
+                ConOut(cEsc + "[2m  Descarregando " + cOldModel + " e carregando " + cModel + "..." + cEsc + "[0m")
+                OllamaUnload(cOldModel)
+                OllamaPreload(cModel, oCfg)
+            EndIf
             Loop
         ElseIf Lower(cInput) == "/agent"
             cAgent := PickAgent(cEsc, cAgent, nWidth, oCfg)
@@ -144,6 +153,7 @@ User Function Main()
         EndIf
     End
 
+    OllamaUnload(cModel)
     ConOut(cEsc + "[2m[EOF] Conectado por " + cSession + cEsc + "[0m")
 Return
 

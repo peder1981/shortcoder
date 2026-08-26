@@ -88,6 +88,13 @@ Valores configuraveis:
 | `agents.couple_enabled` | bool | `true` | "O casal": ao selecionar ollama ou agnes, se a chamada falhar por motivo transiente (timeout/HTTP erro), tenta o outro automaticamente antes de desistir — mostra `[COUPLE]` na resposta quando isso acontece. Nao dispara para "nao configurado" (ex: AGNES_API_KEY ausente), que continua mostrando o erro original |
 | `agents.ollama.keep_alive` | string | `30m` | Enviado como `keep_alive` na chamada ao Ollama — evita descarregar o modelo (e recarregar do zero) entre mensagens de uma mesma sessao |
 
+O modelo padrao (`defaults.model`) e pre-carregado na memoria do Ollama assim
+que o shortcoder inicia — a primeira mensagem real ja sai sem o "aquecimento"
+inicial. Trocar de modelo via `/model` descarrega o anterior na hora
+(`keep_alive:0`) e carrega o novo em seguida, e sair do harness (`/exit`,
+`/quit` ou EOF) descarrega o modelo atual — nao fica um modelo pesado preso
+em RAM/VRAM depois que a sessao termina.
+
 ## Atalhos de teclado
 
 Em terminal interativo (não em pipe/redirect), o prompt suporta os atalhos comuns de shell/readline:
