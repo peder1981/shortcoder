@@ -18,7 +18,7 @@ Ambiente: Linux x86_64, Ollama rodando, ernesto-mem0 ativo
 | 8 | Comando /model — listar modelos | ✅ PASS | <1s |
 | 9 | Comando /agent — trocar agente | ✅ PASS | <1s |
 | 10 | Comando /clear — nova sessao | ✅ PASS | <1s |
-| 11 | Criatividade — haiku sobre编程 | ✅ PASS | 1.3s |
+| 11 | Criatividade — haiku sobre programacao | ✅ PASS | 1.3s |
 | 12 | Multi-turno com historico | ✅ PASS | 12.2s + 1.1s |
 | 13 | Texto longo — explicacao HTTP | ✅ PASS | 13.7s |
 | 14 | Saudacao simples | ✅ PASS | 12.2s |
@@ -430,3 +430,58 @@ $ python3 -c "print(open('src/sc_tools.prw','rb').read().count(b'\xef\xbf\xbd'))
 ```
 
 **Total da suíte: 15/15 (config) + 3/3 (tools) + 19/19 (selftest) — todos PASS.**
+
+---
+
+## Casal Agnes ↔ Ornith + fix de GPU (v0.4.0)
+
+Data: 2026-08-25
+Ambiente: Linux x86_64 (laptop com GPU MX330, 2GB VRAM), Ollama local, modelo
+`ornith-uncensored` (ornith-1.5:9b, Q4_K_M) registrado
+
+### O que mudou
+
+1. **Failover Agnes ↔ Ornith ("couple")**: `RunCoupleAgent` tenta o agente
+   selecionado primeiro; se falhar por motivo transiente (timeout, HTTP
+   erro, parse), o outro assume e a resposta mostra `[COUPLE] <agente>
+   indisponivel — respondido por <outro>`. "Nao configurado"
+   (`AGNES_API_KEY` ausente) nunca aciona failover. Controlado por
+   `agents.couple_enabled` (padrao `true`).
+2. **Fix `agents.ollama.timeout` ignorado**: `RunOllamaAgent` nunca chamava
+   `FWHTTPTIMEOUT`, entao a config ficava presa no default de 30s.
+   Corrigido para aplicar o valor configurado.
+3. **`keep_alive` na chamada ao Ollama**: evita que o Ollama descarregue um
+   modelo de 6.6GB entre mensagens da mesma sessao (default `30m`,
+   configuravel via `agents.ollama.keep_alive`).
+4. **GPU: `num_gpu 0` para `ornith-uncensored`**: com `num_gpu 8` o modelo
+   ocupava 1871/2048 MiB da VRAM (124 MiB de folga) — risco real de OOM
+   pra qualquer outro consumidor da GPU. Trocado para CPU-only
+   (~1.7 tok/s, mas sem risco de crash, com 34GB de RAM disponiveis).
+
+### Suite automatizada (rebuild apos as mudancas)
+
+**`./tests/config-tests.sh`** — 15/15 PASS (inalterado).
+
+**`./tests/tools-tests.sh`** — 4/4 PASS (Test 4 novo):
+```
+=== Shortcoder Tools Harness Tests ===
+[Test 1] /tools selftest — todas as linhas PASS
+  ✅ PASS: selftest overall OK
+[Test 2] Regression — /agent 4 sem AGNES_API_KEY mostra erro controlado
+  ✅ PASS: agnes agent error box still works
+[Test 3] Config gating — tools_enabled=false nao altera /agent 4
+  ✅ PASS: tools_enabled=false keeps legacy path
+[Test 4] Couple — ambos os agentes indisponiveis mostra erro do primario, sem travar
+  ✅ PASS: couple falls back to agnes (unconfigured), then shows ollama's own error, fast
+```
+
+### Verificacao end-to-end (manual, fora da suite automatizada)
+
+- `AGNES_API_KEY` invalida forcando falha real (HTTP 401, nao
+  "nao configurado") → Ornith assumiu e respondeu corretamente em 36.7s,
+  com `[COUPLE] Agnes indisponivel — respondido por Ornith` corretamente
+  dentro da borda da caixa.
+- `nvidia-smi` monitorado durante uma geracao completa com `num_gpu 0`:
+  memoria da GPU permaneceu em 1 MiB (era 1871/2048 MiB antes do fix).
+
+**Total da suite: 15/15 (config) + 4/4 (tools) — todos PASS. 19/19 no total.**

@@ -95,7 +95,7 @@ advplc build shortcoder.prw -o shortcoder
 
 | Comando | Descricao | Agente |
 |---------|-----------|--------|
-| `/agent` | Alterna entre ollama/mem0/ernesto | — |
+| `/agent` | Alterna entre ollama, mem0, ernesto, agnes e orchestrator | — |
 | `/model` | Lista e seleciona modelo | — |
 | `/mem0 list` | Lista memorias salvas | mem0 |
 | `/mem0 add <texto>` | Adiciona memoria persistente | mem0 |
@@ -127,6 +127,26 @@ O sistema detecta automaticamente perguntas sobre:
 - **Modulos**: X-Polio, mata, finan
 - **Tabelas**: se1, sa1, sb1, sc1, sd1, sf1, sg1, sh1
 - **Funcoes**: d_e_l_e_t_, xfilial, fwexecstatement, tcquery, dbquery
+
+### Casal Agnes ↔ Ornith (Couple)
+
+Ao selecionar `ollama` ou `agnes` (direto ou via `/config set agent ...`), o
+shortcoder tenta o agente escolhido primeiro; se a chamada falhar por um
+motivo **transiente** (timeout, erro HTTP, resposta sem conteudo, parse
+falho), o outro agente assume automaticamente e responde no lugar. A caixa
+de resposta mostra `[COUPLE] <agente> indisponivel — respondido por
+<outro>` para deixar a troca visivel — a experiencia nunca fica sem
+resposta, mas tambem nunca finge que nada aconteceu.
+
+"Nao configurado" (por exemplo `AGNES_API_KEY` ausente) **nao** aciona o
+failover — e uma falha permanente de configuracao, nao uma queda
+momentanea, e mascara-la silenciosamente atras do Ornith so esconderia uma
+chave esquecida. Nesse caso o erro original (`AGNES_API_KEY nao
+configurada`) continua aparecendo normalmente.
+
+Controlado por `agents.couple_enabled` (`bool`, padrao `true`). Desative
+com `/config set agents.couple_enabled false` para voltar ao comportamento
+de agente unico (falha mostra o erro e para por ai).
 
 ### Ferramentas do Agnes
 
@@ -272,19 +292,20 @@ Return cResult
 
 ### Endpoints HTTP
 
-| Endpoint | Metodo | Uso | Tempo响 |
-|----------|--------|-----|---------|
-| `http://127.0.0.1:11434/v1/chat/completions` | POST | Ollama LLM | ~1s |
+| Endpoint | Metodo | Uso | Tempo |
+|----------|--------|-----|-------|
+| `http://127.0.0.1:11434/v1/chat/completions` | POST | Ollama LLM (local, ex: ornith-uncensored) | 1s–vários min (CPU) |
 | `http://127.0.0.1:9081/memories/{user_id}` | GET | Mem0 list | <1s |
 | `http://127.0.0.1:9081/memories/{user_id}` | POST | Mem0 add | <2s |
 | `http://127.0.0.1:9081/memories/{user_id}` | DELETE | Mem0 clear | <1s |
 | `http://127.0.0.1:9081/v1/chat/completions` | POST | Ernesto RAG | >30s |
+| `https://apihub.agnes-ai.com/v1/chat/completions` | POST | Agnes 2.5 Flash (remoto, requer `AGNES_API_KEY`) | variavel |
 
 ---
 
 ## Limitacoes
 
-1. **Tempo响 do modelo ernesto**: O modelo RAG (ernesto-granite41-rag:latest) eh muito lento (>30s), causando timeout no HTTP client (timeout padrao: 30s).
+1. **Tempo de resposta do modelo ernesto**: O modelo RAG (ernesto-granite41-rag:latest) eh muito lento (>30s), causando timeout no HTTP client (timeout padrao: 30s). Modelos ollama locais pesados (ex: 9B em GPU pequena/CPU) tambem podem exigir `agents.ollama.timeout` bem maior que o padrao — veja `agents.ollama.keep_alive` no README para evitar recarregar o modelo entre mensagens.
 
 2. **StrTokArray nao existe**: O AdvPP nao possui a funcao `StrTokArray`, entao a tokenizacao de texto eh feita manualmente no `WordWrap`.
 
@@ -298,24 +319,21 @@ Return cResult
 
 ### Resultado dos Testes
 
-| Teste | Descricao | Status | Tempo |
-|-------|-----------|--------|-------|
-| 1 | Inicializacao + banner ASCII art | ✅ PASS | <1s |
-| 2 | Comando /help | ✅ PASS | <1s |
-| 3 | Agente ollama — 2+2 | ✅ PASS | 0.8s |
-| 4 | Agente mem0 — listar memorias | ✅ PASS | 0.0s |
-| 5 | Agente mem0 — add memoria | ✅ PASS | 4.3s |
-| 6 | Agente mem0 — clear | ✅ PASS | <1s |
-| 7 | Comando /history | ✅ PASS | <1s |
-| 8 | Comando /model — listar modelos | ✅ PASS | <1s |
-| 9 | Comando /agent — trocar agente | ✅ PASS | <1s |
-| 10 | Comando /clear — nova sessao | ✅ PASS | <1s |
-| 11 | Criatividade — haiku sobre编程 | ✅ PASS | 1.3s |
-| 12 | Multi-turno com historico | ✅ PASS | 12.2s + 1.1s |
-| 13 | Texto longo — explicacao HTTP | ✅ PASS | 13.7s |
-| 14 | Orquestracao — pergunta | ✅ PASS | (timeout esperado) |
+A suite automatizada (`tests/config-tests.sh` + `tests/tools-tests.sh`) cobre
+config write-once, aliases de `/config set`, `/reload`, o harness de
+ferramentas do Agnes (selftest, `IsWithinWorkdir`, roundtrip write/read/edit)
+e o failover do casal Agnes ↔ Ornith (fallback "nao configurado" nao
+aciona failover; ambos os agentes falhando degrada graciosamente sem
+travar).
 
-**Total: 14 testes, 14 passed, 0 failed**
+**Total atual: 19 testes, 19 passed, 0 failed.**
+
+Detalhes por suite: `config-tests.sh` roda 15 testes (inicializacao sem
+config, compatibilidade retroativa de `/timeout`/`/help`/`/history`, write-once
+da config, `/config set` com aliases, `/reload`, troca de agente em memoria);
+`tools-tests.sh` roda 4 testes (selftest do harness, erro controlado do
+Agnes sem `AGNES_API_KEY`, gating por `tools_enabled`, e o Test 4 novo do
+casal: ambos os agentes falhando mostra o erro do primario sem travar).
 
 ### Executar Testes
 
@@ -346,18 +364,17 @@ printf 'o que e o campo A1_COD?\n/exit\n' | ./shortcoder
 
 ```
 ~/Projetos/shortcoder/
-├── shortcoder          # Binario ELF (44MB)
-├── shortcoder.prw      # Fonte X-Polio (26KB)
-├── TEST_RESULTS.md         # Resultados dos testes
-├──_README.md           # Resumo rapido
-├── DOCUMENTACAO.md         # Este arquivo
-├── shortcoder              # Versao original
-├── shortcoder.prw
-├── shortcoder-rag          # Versao com RAG
-├── shortcoder-rag.prw
-├── ARCHITECTURE.md
-├── PROTOTIPO.md
-└── WIREFRAME.md
+├── shortcoder              # Binario standalone (build local, nao versionado)
+├── shortcoder.prw          # Entry point X-Polio (advplc build)
+├── src/                    # Fontes X-Polio do harness (sc_*.prw)
+├── tests/                  # config-tests.sh, tools-tests.sh
+├── installer/              # Instalador Windows (NSIS)
+├── README.md                # Instalacao, comandos, tabela de configuracao
+├── DOCUMENTACAO.md          # Este arquivo
+├── ARCHITECTURE.md          # Arquitetura da extensao RAG (protheus-rag)
+├── PROTOTIPO.md             # Notas do prototipo com Mem0/LLM rapido
+├── WIREFRAME.md             # Wireframe da TUI
+└── TEST_RESULTS.md          # Relatorio historico de testes manuais
 ```
 
 ---
