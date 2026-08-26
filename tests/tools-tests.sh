@@ -59,3 +59,15 @@ if echo "$output" | grep -qi "AGNES_API_KEY nao configurada"; then
 else
     fail "should still show missing-key error with tools disabled"
 fi
+
+echo "[Test 4] Couple — ambos os agentes indisponiveis mostra erro do primario, sem travar"
+mkdir -p "$CONFIG_DIR"
+cat > "$CONFIG_FILE" <<EOF
+{"defaults":{"agent":"ollama","model":"totally-fake-model-does-not-exist"}}
+EOF
+output=$(printf 'ola\n/exit\n' | env -u AGNES_API_KEY HOME="$TMP_HOME" timeout 30 "$BIN" 2>&1) || true
+if echo "$output" | grep -q "AGENT:OLLAMA" && echo "$output" | grep -qi "\[ERROR\]"; then
+    pass "couple falls back to agnes (unconfigured), then shows ollama's own error, fast"
+else
+    fail "couple should degrade gracefully to ollama's own error when both agents fail"
+fi

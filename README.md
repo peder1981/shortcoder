@@ -85,6 +85,8 @@ Valores configuraveis:
 | `agents.agnes.max_history` | int | `60` | Limite de mensagens na historia do loop |
 | `agents.agnes.load_skills` | bool | `true` | Indexa skills_dir no system prompt |
 | `agents.agnes.skills_dir` | string | `$HOME/.claude/skills` | Diretorio de SKILL.md para load_skill |
+| `agents.couple_enabled` | bool | `true` | "O casal": ao selecionar ollama ou agnes, se a chamada falhar por motivo transiente (timeout/HTTP erro), tenta o outro automaticamente antes de desistir — mostra `[COUPLE]` na resposta quando isso acontece. Nao dispara para "nao configurado" (ex: AGNES_API_KEY ausente), que continua mostrando o erro original |
+| `agents.ollama.keep_alive` | string | `30m` | Enviado como `keep_alive` na chamada ao Ollama — evita descarregar o modelo (e recarregar do zero) entre mensagens de uma mesma sessao |
 
 ## Atalhos de teclado
 

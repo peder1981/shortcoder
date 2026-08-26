@@ -1,47 +1,87 @@
+/*/{Protheus.doc} OllamaCoreCall
+    Chamada HTTP pura ao Ollama local, sem nenhum ConOut/Box. Devolve
+    {lOk, cContent, cKind, cDetail}: lOk indica sucesso; cContent traz o
+    texto de resposta (bruto, sem formatacao) quando lOk; cKind classifica
+    a falha ("TIMEOUT","HTTPERR","NOCONTENT","NORESPONSE","PARSEERR")
+    quando !lOk, com cDetail carregando o texto extra (status HTTP +
+    mensagem) so no caso HTTPERR. Usada tanto pela chamada direta
+    (RunOllamaAgent) quanto pelo fallback do RunCoupleAgent, para as duas
+    nunca divergirem na logica de chamada/parse.
+@type function
+/*/
+Static Function OllamaCoreCall(cPrompt, cModel, oCfg)
+    Local nStatus, cBody, oJ, oChoice, cErr
+    Local cContent, cReasoning
+
+    cBody := '{"model":"' + cModel + '","messages":[{"role":"user","content":"' + JsonEscape(cPrompt) + '"}],"stream":false,"max_tokens":500,"keep_alive":"' + ConfigGet(oCfg, "agents.ollama.keep_alive", "30m") + '"}'
+
+    FWHTTPTIMEOUT(ConfigGet(oCfg, "agents.ollama.timeout", 30))
+    nStatus := FWHTTPPOST("http://127.0.0.1:11434/v1/chat/completions", cBody, "application/json")
+
+    If nStatus != 200
+        cErr := FWHTTPERROR()
+        If !Empty(cErr) .And. At("timeout", Lower(cErr)) > 0
+            Return {.F., "", "TIMEOUT", ""}
+        EndIf
+        Return {.F., "", "HTTPERR", AllTrim(Str(nStatus)) + " — " + Left(cErr, 40)}
+    EndIf
+
+    cBody := FWHTTPBODY()
+    oJ := JsonObject():New()
+    If !oJ:FromJson(cBody)
+        Return {.F., "", "PARSEERR", ""}
+    EndIf
+
+    oChoice := oJ["choices"][1]
+    If ValType(oChoice) != "O"
+        Return {.F., "", "NORESPONSE", ""}
+    EndIf
+
+    cContent := AllTrim(oChoice["message"]["content"])
+    cReasoning := AllTrim(oChoice["message"]["reasoning"])
+    If !Empty(cContent)
+        Return {.T., cContent, "OK", ""}
+    ElseIf !Empty(cReasoning)
+        Return {.T., cReasoning, "OK", ""}
+    EndIf
+Return {.F., "", "NOCONTENT", ""}
+
+/*/{Protheus.doc} OllamaFormatResult
+    Formata o {lOk,...} de OllamaCoreCall no texto pronto para dentro da
+    box (mesmas mensagens que RunOllamaAgent sempre mostrou), sem repetir
+    a logica de classificacao de erro em cada lugar que precisa exibi-la.
+@type function
+/*/
+Static Function OllamaFormatResult(cEsc, aResult, nInner, oCfg)
+    Local cKind := aResult[3]
+    Local cDetail := aResult[4]
+    Local cResponse
+
+    If aResult[1]
+        Return FormatMarkdownForBox(cEsc, aResult[2], nInner, "1;36")
+    EndIf
+
+    If cKind == "TIMEOUT"
+        cResponse := BoxLineAuto(cEsc, cEsc + "[1;33m[TIMEOUT] Model too slow (load >" + AllTrim(Str(ConfigGet(oCfg, "agents.ollama.timeout", 30))) + "s) — try /agent 1 for fast LLM or raise agents.ollama.timeout" + cEsc + "[0m", nInner, "1;36")
+    ElseIf cKind == "HTTPERR"
+        cResponse := BoxLineAuto(cEsc, cEsc + "[1;31m[ERROR] HTTP " + cDetail + cEsc + "[0m", nInner, "1;36")
+    ElseIf cKind == "NOCONTENT"
+        cResponse := BoxLineAuto(cEsc, cEsc + "[2m[NO CONTENT]" + cEsc + "[0m", nInner, "1;36")
+    ElseIf cKind == "NORESPONSE"
+        cResponse := BoxLineAuto(cEsc, cEsc + "[2m[NO RESPONSE]" + cEsc + "[0m", nInner, "1;36")
+    Else
+        cResponse := BoxLineAuto(cEsc, cEsc + "[1;33m[PARSE ERR]" + cEsc + "[0m", nInner, "1;36")
+    EndIf
+Return cResponse
+
 /*/{Protheus.doc} RunOllamaAgent
 @type function
 /*/
 Static Function RunOllamaAgent(cEsc, cPrompt, cModel, nWidth, aHistory, oCfg)
-    Local cResponse
-    Local nStart
-    Local nStatus
-    Local cBody, oJ, oChoice
+    Local nStart := Seconds()
     Local nInner := nWidth - 2
-
-    nStart := Seconds()
-    cBody := '{"model":"' + cModel + '","messages":[{"role":"user","content":"' + JsonEscape(cPrompt) + '"}],"stream":false,"max_tokens":500}'
-
-    nStatus := FWHTTPPOST("http://127.0.0.1:11434/v1/chat/completions", cBody, "application/json")
-
-    If nStatus != 200
-        Local cErr := FWHTTPERROR()
-        If !Empty(cErr) .And. At("timeout", Lower(cErr)) > 0
-            cResponse := BoxLineAuto(cEsc, cEsc + "[1;33m[TIMEOUT] Model too slow (load >30s) — try /agent 1 for fast LLM" + cEsc + "[0m", nInner, "1;36")
-        Else
-            cResponse := BoxLineAuto(cEsc, cEsc + "[1;31m[ERROR] HTTP " + AllTrim(Str(nStatus)) + " — " + Left(cErr, 40) + cEsc + "[0m", nInner, "1;36")
-        EndIf
-    Else
-        cBody := FWHTTPBODY()
-        oJ := JsonObject():New()
-        If oJ:FromJson(cBody)
-            oChoice := oJ["choices"][1]
-            If ValType(oChoice) == "O"
-                Local cContent := AllTrim(oChoice["message"]["content"])
-                Local cReasoning := AllTrim(oChoice["message"]["reasoning"])
-                If !Empty(cContent)
-                    cResponse := FormatMarkdownForBox(cEsc, cContent, nInner, "1;36")
-                ElseIf !Empty(cReasoning)
-                    cResponse := FormatMarkdownForBox(cEsc, cReasoning, nInner, "1;36")
-                Else
-                    cResponse := BoxLineAuto(cEsc, cEsc + "[2m[NO CONTENT]" + cEsc + "[0m", nInner, "1;36")
-                EndIf
-            Else
-                cResponse := BoxLineAuto(cEsc, cEsc + "[2m[NO RESPONSE]" + cEsc + "[0m", nInner, "1;36")
-            EndIf
-        Else
-            cResponse := BoxLineAuto(cEsc, cEsc + "[1;33m[PARSE ERR]" + cEsc + "[0m", nInner, "1;36")
-        EndIf
-    EndIf
+    Local aResult := OllamaCoreCall(cPrompt, cModel, oCfg)
+    Local cResponse := OllamaFormatResult(cEsc, aResult, nInner, oCfg)
 
     ConOut("")
     ConOut(BoxTop(cEsc, nInner, "1;36"))
@@ -55,13 +95,95 @@ Static Function RunOllamaAgent(cEsc, cPrompt, cModel, nWidth, aHistory, oCfg)
     aAdd(aHistory, {"ollama", cPrompt, Seconds() - nStart})
 Return Nil
 
-/*/{Protheus.doc} RunAgnesAgent
-    Agente remoto Agnes 2.5 Flash (https://wiki.agnes-ai.com/en/docs/agnes-25-flash),
-    API compativel com OpenAI chat completions. Chave via env var AGNES_API_KEY,
-    enviada como header "Authorization: Bearer <key>" (FWHTTPHEADER, limpo logo
-    apos a chamada pra nao vazar pras requisicoes locais de ollama/mem0/ernesto).
+/*/{Protheus.doc} AgnesCoreCall
+    Chamada ao agente remoto Agnes 2.5 Flash, sem ConOut/Box. Devolve
+    {lOk, cContent, cKind, cDetail} no mesmo formato de OllamaCoreCall,
+    com cKind adicional "NOTCONFIGURED" quando AGNES_API_KEY nao esta
+    definida — esse caso e uma falha permanente de configuracao, nao uma
+    "queda" transiente, entao RunCoupleAgent nunca tenta failover por
+    causa dele (evita mascarar silenciosamente uma chave esquecida atras
+    do Ornith, e mantem o /agent 4 sem chave respondendo o erro de sempre).
 @type function
 /*/
+Static Function AgnesCoreCall(cPrompt, oCfg, cEsc, nWidth)
+    Local cApiKey := GetEnv("AGNES_API_KEY", "")
+    Local cFinal, nStatus, cBody, oJ, oChoice, cErr
+    Local cContent, cReasoning
+
+    If Empty(cApiKey)
+        Return {.F., "", "NOTCONFIGURED", ""}
+    EndIf
+
+    If ConfigGet(oCfg, "agents.agnes.tools_enabled", .T.)
+        cFinal := RunAgnesToolLoop(oCfg, cPrompt, cEsc, nWidth)
+        If Left(cFinal, 5) == "[ERR]"
+            Return {.F., "", "TOOLERR", cFinal}
+        EndIf
+        Return {.T., cFinal, "OK", ""}
+    EndIf
+
+    cBody := '{"model":"agnes-2.5-flash","messages":[{"role":"user","content":"' + JsonEscape(cPrompt) + '"}],"stream":false,"max_tokens":500}'
+
+    FWHTTPHEADER("Authorization", "Bearer " + cApiKey)
+    nStatus := FWHTTPPOST("https://apihub.agnes-ai.com/v1/chat/completions", cBody, "application/json")
+    FWHTTPCLEARHEADERS()
+
+    If nStatus != 200
+        cErr := FWHTTPERROR()
+        If !Empty(cErr) .And. At("timeout", Lower(cErr)) > 0
+            Return {.F., "", "TIMEOUT", ""}
+        EndIf
+        Return {.F., "", "HTTPERR", AllTrim(Str(nStatus)) + " — " + Left(cErr, 40)}
+    EndIf
+
+    cBody := FWHTTPBODY()
+    oJ := JsonObject():New()
+    If !oJ:FromJson(cBody)
+        Return {.F., "", "PARSEERR", ""}
+    EndIf
+
+    oChoice := oJ["choices"][1]
+    If ValType(oChoice) != "O"
+        Return {.F., "", "NORESPONSE", ""}
+    EndIf
+
+    cContent := AllTrim(oChoice["message"]["content"])
+    cReasoning := AllTrim(oChoice["message"]["reasoning_content"])
+    If !Empty(cContent)
+        Return {.T., cContent, "OK", ""}
+    ElseIf !Empty(cReasoning)
+        Return {.T., cReasoning, "OK", ""}
+    EndIf
+Return {.F., "", "NOCONTENT", ""}
+
+/*/{Protheus.doc} AgnesFormatResult
+    Formata o {lOk,...} de AgnesCoreCall no texto pronto para dentro da
+    box (mesmas mensagens que RunAgnesAgent sempre mostrou).
+@type function
+/*/
+Static Function AgnesFormatResult(cEsc, aResult, nInner)
+    Local cKind := aResult[3]
+    Local cDetail := aResult[4]
+    Local cResponse
+
+    If aResult[1]
+        Return FormatMarkdownForBox(cEsc, aResult[2], nInner, "1;33")
+    EndIf
+
+    If cKind == "NOTCONFIGURED"
+        cResponse := BoxLineAuto(cEsc, cEsc + "[1;31m[ERROR] AGNES_API_KEY nao configurada" + cEsc + "[0m", nInner, "1;33")
+    ElseIf cKind == "TOOLERR"
+        cResponse := BoxLineAuto(cEsc, cEsc + "[1;31m[ERROR] " + cDetail + cEsc + "[0m", nInner, "1;33")
+    ElseIf cKind == "TIMEOUT"
+        cResponse := BoxLineAuto(cEsc, cEsc + "[1;33m[TIMEOUT] Agnes API too slow" + cEsc + "[0m", nInner, "1;33")
+    ElseIf cKind == "HTTPERR"
+        cResponse := BoxLineAuto(cEsc, cEsc + "[1;31m[ERROR] HTTP " + cDetail + cEsc + "[0m", nInner, "1;33")
+    ElseIf cKind == "NOCONTENT" .Or. cKind == "NORESPONSE"
+        cResponse := BoxLineAuto(cEsc, cEsc + "[2m[NO CONTENT]" + cEsc + "[0m", nInner, "1;33")
+    Else
+        cResponse := BoxLineAuto(cEsc, cEsc + "[1;33m[PARSE ERR]" + cEsc + "[0m", nInner, "1;33")
+    EndIf
+Return cResponse
 
 /*/{Protheus.doc} RunAgnesAgent
     Agente remoto Agnes 2.5 Flash (https://wiki.agnes-ai.com/en/docs/agnes-25-flash),
@@ -71,67 +193,10 @@ Return Nil
 @type function
 /*/
 Static Function RunAgnesAgent(cEsc, cPrompt, nWidth, aHistory, oCfg)
-    Local cResponse
-    Local nStart
-    Local nStatus
-    Local cBody, oJ, oChoice
+    Local nStart := Seconds()
     Local nInner := nWidth - 2
-    Local cApiKey := GetEnv("AGNES_API_KEY", "")
-    Local cFinal
-
-    If ConfigGet(oCfg, "agents.agnes.tools_enabled", .T.) .And. !Empty(cApiKey)
-        cFinal := RunAgnesToolLoop(oCfg, cPrompt, cEsc, nWidth)
-        If Left(cFinal, 5) == "[ERR]"
-            cResponse := BoxLineAuto(cEsc, cEsc + "[1;31m[ERROR] " + cFinal + cEsc + "[0m", nInner, "1;33")
-        Else
-            cResponse := FormatMarkdownForBox(cEsc, cFinal, nInner, "1;33")
-        EndIf
-    Else
-        If Empty(cApiKey)
-            cResponse := BoxLineAuto(cEsc, cEsc + "[1;31m[ERROR] AGNES_API_KEY nao configurada" + cEsc + "[0m", nInner, "1;33")
-        Else
-            nStart := Seconds()
-            cBody := '{"model":"agnes-2.5-flash","messages":[{"role":"user","content":"' + JsonEscape(cPrompt) + '"}],"stream":false,"max_tokens":500}'
-
-            FWHTTPHEADER("Authorization", "Bearer " + cApiKey)
-            nStatus := FWHTTPPOST("https://apihub.agnes-ai.com/v1/chat/completions", cBody, "application/json")
-            FWHTTPCLEARHEADERS()
-
-            If nStatus != 200
-                Local cErr := FWHTTPERROR()
-                If !Empty(cErr) .And. At("timeout", Lower(cErr)) > 0
-                    cResponse := BoxLineAuto(cEsc, cEsc + "[1;33m[TIMEOUT] Agnes API too slow" + cEsc + "[0m", nInner, "1;33")
-                Else
-                    cResponse := BoxLineAuto(cEsc, cEsc + "[1;31m[ERROR] HTTP " + AllTrim(Str(nStatus)) + " — " + Left(cErr, 40) + cEsc + "[0m", nInner, "1;33")
-                EndIf
-            Else
-                cBody := FWHTTPBODY()
-                oJ := JsonObject():New()
-                If oJ:FromJson(cBody)
-                    oChoice := oJ["choices"][1]
-                    If ValType(oChoice) == "O"
-                        Local cContent := AllTrim(oChoice["message"]["content"])
-                        Local cReasoning := AllTrim(oChoice["message"]["reasoning_content"])
-                        If !Empty(cContent)
-                            cResponse := FormatMarkdownForBox(cEsc, cContent, nInner, "1;33")
-                        ElseIf !Empty(cReasoning)
-                            cResponse := FormatMarkdownForBox(cEsc, cReasoning, nInner, "1;33")
-                        Else
-                            cResponse := BoxLineAuto(cEsc, cEsc + "[2m[NO CONTENT]" + cEsc + "[0m", nInner, "1;33")
-                        EndIf
-                    Else
-                        cResponse := BoxLineAuto(cEsc, cEsc + "[2m[NO RESPONSE]" + cEsc + "[0m", nInner, "1;33")
-                    EndIf
-                Else
-                    cResponse := BoxLineAuto(cEsc, cEsc + "[1;33m[PARSE ERR]" + cEsc + "[0m", nInner, "1;33")
-                EndIf
-            EndIf
-        EndIf
-    EndIf
-
-    If nStart == Nil
-        nStart := Seconds()
-    EndIf
+    Local aResult := AgnesCoreCall(cPrompt, oCfg, cEsc, nWidth)
+    Local cResponse := AgnesFormatResult(cEsc, aResult, nInner)
 
     ConOut("")
     ConOut(BoxTop(cEsc, nInner, "1;33"))
@@ -143,6 +208,67 @@ Static Function RunAgnesAgent(cEsc, cPrompt, nWidth, aHistory, oCfg)
     ConOut("")
 
     aAdd(aHistory, {"agnes", cPrompt, Seconds() - nStart})
+Return Nil
+
+/*/{Protheus.doc} RunCoupleAgent
+    "O casal": Ornith (ollama local) e Agnes (remoto) se cobrem. Tenta o
+    agente preferido (cPrimary "ollama" ou "agnes") primeiro; se a
+    chamada falhar por um motivo transiente (timeout, HTTP erro, parse,
+    sem conteudo — nao "NOTCONFIGURED", que e falha permanente de setup
+    e nunca aciona failover), tenta o outro antes de desistir. Quando o
+    fallback responde, uma nota [COUPLE] deixa claro pro usuario que o
+    agente que apareceu na caixa nao foi o selecionado originalmente —
+    a experiencia nunca fica sem resposta, mas tambem nunca finge que
+    nada aconteceu. Controlado por agents.couple_enabled (default .T.).
+@type function
+/*/
+Static Function RunCoupleAgent(cEsc, cInput, cModel, nWidth, aHistory, oCfg, cPrimary)
+    Local nStart := Seconds()
+    Local nInner := nWidth - 2
+    Local aResult, aFallback, cResponse, cTitle, cModelLabel, cColor, cAgentLog
+
+    If cPrimary == "agnes"
+        aResult := AgnesCoreCall(cInput, oCfg, cEsc, nWidth)
+        If aResult[1] .Or. aResult[3] == "NOTCONFIGURED"
+            cResponse := AgnesFormatResult(cEsc, aResult, nInner)
+            cTitle := "AGENT:AGNES" ; cModelLabel := "agnes-2.5-flash" ; cColor := "1;33" ; cAgentLog := "agnes"
+        Else
+            aFallback := OllamaCoreCall(cInput, cModel, oCfg)
+            If aFallback[1]
+                cResponse := BoxLineAuto(cEsc, cEsc + "[2m[COUPLE] Agnes indisponivel — respondido por Ornith" + cEsc + "[0m", nInner, "1;36") + Chr(10) + FormatMarkdownForBox(cEsc, aFallback[2], nInner, "1;36")
+                cTitle := "AGENT:OLLAMA" ; cModelLabel := cModel ; cColor := "1;36" ; cAgentLog := "ollama(couple)"
+            Else
+                cResponse := AgnesFormatResult(cEsc, aResult, nInner)
+                cTitle := "AGENT:AGNES" ; cModelLabel := "agnes-2.5-flash" ; cColor := "1;33" ; cAgentLog := "agnes"
+            EndIf
+        EndIf
+    Else
+        aResult := OllamaCoreCall(cInput, cModel, oCfg)
+        If aResult[1]
+            cResponse := FormatMarkdownForBox(cEsc, aResult[2], nInner, "1;36")
+            cTitle := "AGENT:OLLAMA" ; cModelLabel := cModel ; cColor := "1;36" ; cAgentLog := "ollama"
+        Else
+            aFallback := AgnesCoreCall(cInput, oCfg, cEsc, nWidth)
+            If aFallback[1]
+                cResponse := BoxLineAuto(cEsc, cEsc + "[2m[COUPLE] Ornith indisponivel — respondido por Agnes" + cEsc + "[0m", nInner, "1;33") + Chr(10) + FormatMarkdownForBox(cEsc, aFallback[2], nInner, "1;33")
+                cTitle := "AGENT:AGNES" ; cModelLabel := "agnes-2.5-flash" ; cColor := "1;33" ; cAgentLog := "agnes(couple)"
+            Else
+                cResponse := OllamaFormatResult(cEsc, aResult, nInner, oCfg)
+                cTitle := "AGENT:OLLAMA" ; cModelLabel := cModel ; cColor := "1;36" ; cAgentLog := "ollama"
+            EndIf
+        EndIf
+    EndIf
+
+    ConOut("")
+    ConOut(BoxTop(cEsc, nInner, cColor))
+    ConOut(BoxAgentTitle(cEsc, cTitle, cModelLabel, nInner, cColor))
+    ConOut(BoxDiv(cEsc, nInner, cColor))
+    ConOut(cResponse)
+    ConOut(BoxBottom(cEsc, nInner, cColor))
+    ConOut(cEsc + "[2m  " + AllTrim(Str(Seconds() - nStart, 10, 1)) + "s response time" + cEsc + "[0m")
+    ConOut("")
+
+    aAdd(aHistory, {cAgentLog, cInput, Seconds() - nStart})
 Return Nil
 
 /*/{Protheus.doc} FilterFastModels

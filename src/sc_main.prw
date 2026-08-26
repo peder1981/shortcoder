@@ -127,11 +127,19 @@ User Function Main()
             ElseIf cSelectedAgent == "ernesto"
                 RunErnestoAgent(cEsc, cInput, cModel, nWidth, @aHistory, nErnestoTimeout, oCfg)
             ElseIf cSelectedAgent == "agnes"
-                RunAgnesAgent(cEsc, cInput, nWidth, @aHistory, oCfg)
+                If ConfigGet(oCfg, "agents.couple_enabled", .T.)
+                    RunCoupleAgent(cEsc, cInput, cModel, nWidth, @aHistory, oCfg, "agnes")
+                Else
+                    RunAgnesAgent(cEsc, cInput, nWidth, @aHistory, oCfg)
+                EndIf
             ElseIf cSelectedAgent == "orchestrator"
                 RunOrchestratorAgent(cEsc, cInput, aModels, cModel, nWidth, @aHistory, oCfg)
             Else
-                RunOllamaAgent(cEsc, cInput, cModel, nWidth, @aHistory, oCfg)
+                If ConfigGet(oCfg, "agents.couple_enabled", .T.)
+                    RunCoupleAgent(cEsc, cInput, cModel, nWidth, @aHistory, oCfg, "ollama")
+                Else
+                    RunOllamaAgent(cEsc, cInput, cModel, nWidth, @aHistory, oCfg)
+                EndIf
             EndIf
         EndIf
     End
