@@ -38,8 +38,8 @@ Cada release traz um `checksums.txt` (SHA-256) para conferir a integridade do do
 ## Comandos
 
 ```
-/agent     — Troca entre ollama (rapido), mem0 (memoria), ernesto (RAG), agnes (remoto), orchestrator (agnes roteia ollama local)
-/model     — Lista e seleciona modelo
+/agent     — Troca entre ollama (rapido), mem0 (memoria), ernesto (RAG), agnes (remoto), orchestrator (agnes roteia ollama local) — escolha persiste em defaults.agent, carrega na proxima sessao
+/model     — Lista e seleciona modelo — escolha persiste em defaults.model, carrega na proxima sessao
 /mem0 list — Visualiza memorias salvas
 /mem0 add  — Salva memoria persistente
 /mem0 clear— Remove todas as memorias

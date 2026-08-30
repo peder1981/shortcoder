@@ -71,3 +71,23 @@ if echo "$output" | grep -q "AGENT:OLLAMA" && echo "$output" | grep -qi "\[ERROR
 else
     fail "couple should degrade gracefully to ollama's own error when both agents fail"
 fi
+
+echo "[Test 5] /model persiste a escolha e sobrevive a reinicio"
+MODELS_DIR="${TMP_HOME}/.config/little-coder"
+mkdir -p "$MODELS_DIR"
+cat > "${MODELS_DIR}/models.json" <<'EOF'
+{"default":"ollama/model-a","providers":{"ollama":{"models":[{"id":"model-a","name":"Model A"},{"id":"model-b","name":"Model B"}]}}}
+EOF
+rm -f "$CONFIG_FILE"
+output=$(printf '/model\n2\n/exit\n' | env -u AGNES_API_KEY HOME="$TMP_HOME" timeout 15 "$BIN" 2>&1) || true
+if grep -q '"model": "model-b"' "$CONFIG_FILE" || grep -q '"model":"model-b"' "$CONFIG_FILE"; then
+    pass "escolha de /model persiste em defaults.model"
+else
+    fail "defaults.model deveria ter sido salvo como model-b apos /model 2"
+fi
+output=$(printf '/exit\n' | env -u AGNES_API_KEY HOME="$TMP_HOME" timeout 15 "$BIN" 2>&1) || true
+if echo "$output" | grep -q "MODEL:.*model-b"; then
+    pass "reinicio traz o modelo persistido da sessao anterior, sem precisar re-selecionar"
+else
+    fail "reinicio deveria carregar model-b (persistido) sem precisar de /model de novo"
+fi

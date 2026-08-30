@@ -75,11 +75,18 @@ User Function Main()
                 ConOut(cEsc + "[2m  Descarregando " + cOldModel + " e carregando " + cModel + "..." + cEsc + "[0m")
                 OllamaUnload(cOldModel)
                 OllamaPreload(cModel, oCfg)
+                ConfigSet(oCfg, "defaults.model", cModel)
+                SaveConfig(oCfg, cConfigPath)
             EndIf
             Loop
         ElseIf Lower(cInput) == "/agent"
+            Local cOldAgent := cAgent
             cAgent := PickAgent(cEsc, cAgent, nWidth, oCfg)
             ShowStatus(cEsc, cModel, cSession, cAgent, cMemUser, nWidth)
+            If cAgent != cOldAgent
+                ConfigSet(oCfg, "defaults.agent", cAgent)
+                SaveConfig(oCfg, cConfigPath)
+            EndIf
             Loop
         ElseIf Lower(cInput) == "/mem0 list"
             RunMem0Agent(cEsc, cMemUser, nWidth, @aHistory, oCfg)
