@@ -2,7 +2,7 @@
     shortcoder — TUI estilo BBS classico com estetica retrô.
     Interface 100% legivel com caixas delimitadas e texto quebrado corretamente.
     ORQUESTRACAO ENTRE AGENTES:
-      - Detecta dominio da pergunta ( Mem0, geral)
+      - Detecta dominio da pergunta (Mem0, geral)
       - Roteia automaticamente para o agente mais adequado
       - Suporta multi-agente (agente primario + sec undario)
 @type function
