@@ -222,3 +222,7 @@ printf 'ola\n/history\n/exit\n' | ./shortcoder
 | shortcoder | Minimalista | LLM via ProcRun |
 | shortcoder-rag | Cards modernos | LLM + Mem0 HTTP |
 | **shortcoder** | **retrô** | **LLM + Mem0 + visual** |
+
+## Licença
+
+Este projeto está licenciado sob a GNU Affero General Public License v3.0 (AGPLv3) — veja o arquivo [LICENSE](LICENSE).
