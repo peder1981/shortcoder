@@ -170,7 +170,7 @@ Chaves de configuracao (`agents.agnes.*`): `tools_enabled`, `tools_max_tokens`,
 
 ## Como Compilar (a partir do fonte)
 
-Requer um checkout do [AdvPP](https://github.com/peder1981/AdvPP) (`ADVPP_SRC` ou rodar de
+Requer um checkout do [AdvPP](https://github.com/peder1981/X-Polio) (`ADVPP_SRC` ou rodar de
 dentro do próprio repositório do compilador) e toolchain Go + C (CGO obrigatório).
 
 O fonte é modular: `shortcoder.prw` é apenas o agregador com `#include` dos módulos em

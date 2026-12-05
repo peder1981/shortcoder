@@ -381,7 +381,7 @@ printf 'o que e o campo A1_COD?\n/exit\n' | ./shortcoder
 
 ## Referencias
 
-- **AdvPP**: https://github.com/peder1981/AdvPP
+- **AdvPP**: https://github.com/peder1981/X-Polio
 - **Ollama**: https://ollama.ai
 - **ernesto-mem0**: http://127.0.0.1:9081
 - **MCP protheus-rag**: http://127.0.0.1:9080
