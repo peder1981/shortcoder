@@ -260,7 +260,7 @@ Return SubStr(cSrc, 1, nPos - 1) + cNew + SubStr(cSrc, nPos + Len(cOld))
 /*/
 Static Function ToolReadFile(cWorkDir, cArgsJson, aErr)
     Local oArgs := JsonObject():New()
-    Local lArgsOk := oArgs:FromJson(cArgsJson)
+    Local lArgsOk := ValType(oArgs:FromJson(cArgsJson)) != "C"
     Local cPath := ""
     Local cAbs, cContent, nMax
     If lArgsOk
@@ -293,7 +293,7 @@ Return cContent
 /*/
 Static Function ToolWriteFile(cWorkDir, cArgsJson, aErr)
     Local oArgs := JsonObject():New()
-    Local lArgsOk := oArgs:FromJson(cArgsJson)
+    Local lArgsOk := ValType(oArgs:FromJson(cArgsJson)) != "C"
     Local cPath := ""
     Local cContent := ""
     Local cAbs
@@ -326,7 +326,7 @@ Return "OK: " + AllTrim(Str(Len(cContent))) + " bytes em " + cPath
 /*/
 Static Function ToolEditFile(cWorkDir, cArgsJson, aErr)
     Local oArgs := JsonObject():New()
-    Local lArgsOk := oArgs:FromJson(cArgsJson)
+    Local lArgsOk := ValType(oArgs:FromJson(cArgsJson)) != "C"
     Local cPath := ""
     Local cOld := ""
     Local cNew := ""
@@ -425,7 +425,7 @@ Return Chr(39) + StrTran(cS, Chr(39), Chr(39) + "\" + Chr(39) + Chr(39)) + Chr(3
 /*/
 Static Function ToolBash(cWorkDir, cArgsJson, aErr)
     Local oArgs := JsonObject():New()
-    Local lArgsOk := oArgs:FromJson(cArgsJson)
+    Local lArgsOk := ValType(oArgs:FromJson(cArgsJson)) != "C"
     Local cCmd := ""
     Local uCmd
     If lArgsOk
@@ -447,7 +447,7 @@ Return ShellCmd(cWorkDir, cCmd, aErr)
 /*/
 Static Function ToolGlob(cWorkDir, cArgsJson, aErr)
     Local oArgs := JsonObject():New()
-    Local lArgsOk := oArgs:FromJson(cArgsJson)
+    Local lArgsOk := ValType(oArgs:FromJson(cArgsJson)) != "C"
     Local cPatt := ""
     Local uPatt
     If lArgsOk
@@ -476,7 +476,7 @@ Return ShellCmd(cWorkDir, cCmd, aErr)
 /*/
 Static Function ToolGrep(cWorkDir, cArgsJson, aErr)
     Local oArgs := JsonObject():New()
-    Local lArgsOk := oArgs:FromJson(cArgsJson)
+    Local lArgsOk := ValType(oArgs:FromJson(cArgsJson)) != "C"
     Local cPatt := ""
     Local cInclude := ""
     Local cPath := "."
@@ -518,7 +518,7 @@ Return ShellCmd(cWorkDir, cCmd, aErr)
 /*/
 Static Function ToolListDir(cWorkDir, cArgsJson, aErr)
     Local oArgs := JsonObject():New()
-    Local lArgsOk := oArgs:FromJson(cArgsJson)
+    Local lArgsOk := ValType(oArgs:FromJson(cArgsJson)) != "C"
     Local cPath := "."
     Local uPath
     If lArgsOk
@@ -547,7 +547,7 @@ Static Function ToolRagSearch(cWorkDir, cArgsJson, aErr)
     Local cBody, cResp, oJ, cContent
     Local nStatus
     Local oArgs := JsonObject():New()
-    Local lArgsOk := oArgs:FromJson(cArgsJson)
+    Local lArgsOk := ValType(oArgs:FromJson(cArgsJson)) != "C"
     Local uPerg
     If lArgsOk
         uPerg := oArgs["pergunta"]
@@ -568,7 +568,7 @@ Static Function ToolRagSearch(cWorkDir, cArgsJson, aErr)
     EndIf
     cResp := FWHTTPBODY()
     oJ := JsonObject():New()
-    If !oJ:FromJson(cResp)
+    If ValType(oJ:FromJson(cResp)) == "C"
         aAdd(aErr, "rag_search: resposta invalida")
         Return ""
     EndIf
@@ -593,7 +593,7 @@ Static Function ToolMem0Search(cWorkDir, cArgsJson, aErr)
     Local aM, j, cM
     Local nStatus
     Local oArgs := JsonObject():New()
-    Local lArgsOk := oArgs:FromJson(cArgsJson)
+    Local lArgsOk := ValType(oArgs:FromJson(cArgsJson)) != "C"
     Local uQ
     If lArgsOk
         uQ := oArgs["query"]
@@ -609,7 +609,7 @@ Static Function ToolMem0Search(cWorkDir, cArgsJson, aErr)
     EndIf
     cResp := FWHTTPBODY()
     oJ := JsonObject():New()
-    If !oJ:FromJson(cResp)
+    If ValType(oJ:FromJson(cResp)) == "C"
         aAdd(aErr, "mem0_search: resposta invalida")
         Return ""
     EndIf
@@ -640,7 +640,7 @@ Static Function ToolWebFetch(cWorkDir, cArgsJson, aErr)
     Local cUrl := ""
     Local cResp, nStatus, nMax
     Local oArgs := JsonObject():New()
-    Local lArgsOk := oArgs:FromJson(cArgsJson)
+    Local lArgsOk := ValType(oArgs:FromJson(cArgsJson)) != "C"
     Local uUrl
     If lArgsOk
         uUrl := oArgs["url"]
@@ -676,7 +676,7 @@ Static Function ToolLoadSkill(cWorkDir, cArgsJson, aErr)
     Local cName := ""
     Local cFull, cContent, nMax
     Local oArgs := JsonObject():New()
-    Local lArgsOk := oArgs:FromJson(cArgsJson)
+    Local lArgsOk := ValType(oArgs:FromJson(cArgsJson)) != "C"
     Local uName
     If lArgsOk
         uName := oArgs["name"]
@@ -973,11 +973,11 @@ Static Function RunAgnesCompletionJson(oCfg, aMessages)
     EndIf
     cResp := FWHTTPBODY()
     oJ := JsonObject():New()
-    If !oJ:FromJson(cResp)
+    If ValType(oJ:FromJson(cResp)) == "C"
         Return Nil
     EndIf
     oChoice := oJ["choices"][1]
-    If ValType(oChoice) != "O"
+    If !(ValType(oChoice) $ "JO")
         Return Nil
     EndIf
 Return oChoice
@@ -1017,11 +1017,11 @@ Return AllTrim(cContent)
 Static Function RunToolsSelfTest(cEsc, nWidth, oCfg)
     Local lOk := .T.
     ConOut(cEsc + "[1;34m[TOOLS SELFTEST]" + cEsc + "[0m")
-    // BuildToolDefinitions parse (FromJson retorna Bool e rejeita array
+    // BuildToolDefinitions parse (FromJson devolve Nil no sucesso e rejeita array
     // top-level — envelopa num objeto para validar o array de tools)
     Local cDefs := BuildToolDefinitions(oCfg)
     Local oDefs := JsonObject():New()
-    Local lParse := oDefs:FromJson('{"tools":' + cDefs + '}')
+    Local lParse := ValType(oDefs:FromJson('{"tools":' + cDefs + '}')) != "C"
     lOk := lOk .And. TSReport(cEsc, "BuildToolDefinitions parse", lParse)
     If !lParse
         ConOut(cEsc + "[31m    tools JSON invalido: " + Left(cDefs, 200) + cEsc + "[0m")

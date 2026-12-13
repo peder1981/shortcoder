@@ -17,7 +17,7 @@ Static Function LoadModels(cPath, aModels, cDefModel)
     Local aProvNames, cProv, oProv, aProvModels, oModel
     Local i, j, nIdx, cId, lFound
 
-    If Empty(cJson) .Or. !oRoot:FromJson(cJson)
+    If Empty(cJson) .Or. ValType(oRoot:FromJson(cJson)) == "C"
         Return Nil
     EndIf
 
@@ -29,7 +29,7 @@ Static Function LoadModels(cPath, aModels, cDefModel)
         EndIf
     EndIf
 
-    If ValType(oRoot["providers"]) != "O"
+    If !(ValType(oRoot["providers"]) $ "JO")
         Return Nil
     EndIf
 
@@ -144,7 +144,7 @@ Static Function GetOllamaModelSizes()
     EndIf
 
     oJ := JsonObject():New()
-    If !oJ:FromJson(FWHTTPBODY())
+    If ValType(oJ:FromJson(FWHTTPBODY())) == "C"
         Return aOut
     EndIf
 

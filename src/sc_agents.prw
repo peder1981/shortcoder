@@ -65,12 +65,12 @@ Static Function OllamaCoreCall(cPrompt, cModel, oCfg)
 
     cBody := FWHTTPBODY()
     oJ := JsonObject():New()
-    If !oJ:FromJson(cBody)
+    If ValType(oJ:FromJson(cBody)) == "C"
         Return {.F., "", "PARSEERR", ""}
     EndIf
 
     oChoice := oJ["choices"][1]
-    If ValType(oChoice) != "O"
+    If !(ValType(oChoice) $ "JO")
         Return {.F., "", "NORESPONSE", ""}
     EndIf
 
@@ -175,12 +175,12 @@ Static Function AgnesCoreCall(cPrompt, oCfg, cEsc, nWidth)
 
     cBody := FWHTTPBODY()
     oJ := JsonObject():New()
-    If !oJ:FromJson(cBody)
+    If ValType(oJ:FromJson(cBody)) == "C"
         Return {.F., "", "PARSEERR", ""}
     EndIf
 
     oChoice := oJ["choices"][1]
-    If ValType(oChoice) != "O"
+    If !(ValType(oChoice) $ "JO")
         Return {.F., "", "NORESPONSE", ""}
     EndIf
 
@@ -341,9 +341,9 @@ Static Function OrchestratorOllamaJob(cModel, cPrompt)
     If nStatus == 200
         cBody := FWHTTPBODY()
         oJ := JsonObject():New()
-        If oJ:FromJson(cBody)
+        If ValType(oJ:FromJson(cBody)) != "C"
             oChoice := oJ["choices"][1]
-            If ValType(oChoice) == "O"
+            If ValType(oChoice) $ "JO"
                 cContent := AllTrim(oChoice["message"]["content"])
                 If Empty(cContent)
                     cContent := AllTrim(oChoice["message"]["reasoning"])
@@ -484,9 +484,9 @@ Static Function RunOrchestratorAgent(cEsc, cPrompt, aModels, cModel, nWidth, aHi
         Else
             cBody := FWHTTPBODY()
             oJ := JsonObject():New()
-            If oJ:FromJson(cBody)
+            If ValType(oJ:FromJson(cBody)) != "C"
                 oChoice := oJ["choices"][1]
-                If ValType(oChoice) == "O"
+                If ValType(oChoice) $ "JO"
                     Local cRefine := AllTrim(oChoice["message"]["content"])
                     If Empty(cRefine)
                         cRefine := AllTrim(oChoice["message"]["reasoning_content"])
@@ -562,9 +562,9 @@ Static Function DecideOrchestratorModel(cApiKey, aModels, cPrompt)
     EndIf
 
     oJ := JsonObject():New()
-    If oJ:FromJson(FWHTTPBODY())
+    If ValType(oJ:FromJson(FWHTTPBODY())) != "C"
         oChoice := oJ["choices"][1]
-        If ValType(oChoice) == "O"
+        If ValType(oChoice) $ "JO"
             cEscolhido := AllTrim(oChoice["message"]["content"])
             For i := 1 To Len(aModels)
                 If Lower(aModels[i][1]) == Lower(cEscolhido) .Or. Lower(aModels[i][1]) $ Lower(cEscolhido)

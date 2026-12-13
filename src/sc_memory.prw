@@ -19,13 +19,13 @@ Static Function RunMem0Agent(cEsc, cUserId, nWidth, aHistory, oCfg)
     Else
         cBody := FWHTTPBODY()
         oJ := JsonObject():New()
-        If oJ:FromJson(cBody)
+        If ValType(oJ:FromJson(cBody)) != "C"
             aMemories := oJ["memories"]
             If ValType(aMemories) == "A" .And. Len(aMemories) > 0
                 cResponse := ""
                 For i := 1 To Min(Len(aMemories), 10)
                     oMem := aMemories[i]
-                    If ValType(oMem) == "O"
+                    If ValType(oMem) $ "JO"
                         cContent := AllTrim(oMem["content"])
                         cCat := oMem["metadata"]["category"]
                         cConf := AllTrim(Str(oMem["metadata"]["confidence"], 5, 2))
@@ -101,9 +101,9 @@ Static Function RunErnestoAgent(cEsc, cPrompt, cModel, nWidth, aHistory, nTimeou
     Else
         cBody := FWHTTPBODY()
         oJ := JsonObject():New()
-        If oJ:FromJson(cBody)
+        If ValType(oJ:FromJson(cBody)) != "C"
             oChoice := oJ["choices"][1]
-            If ValType(oChoice) == "O"
+            If ValType(oChoice) $ "JO"
                 cResponse := FormatMarkdownForBox(cEsc, AllTrim(oChoice["message"]["content"]), nInner, "1;35")
             Else
                 cResponse := BoxLineAuto(cEsc, cEsc + "[2m[NO RESPONSE]" + cEsc + "[0m", nInner, "1;35")
