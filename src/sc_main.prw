@@ -37,8 +37,13 @@ User Function Main()
     nErnestoTimeout := ConfigGet(oCfg, "agents.ernesto.timeout", 90)
     nHistoryMax  := ConfigGet(oCfg, "features.history_max_entries", 100)
 
-    LoadModels(cModelsJs, @aModels, @cDefModel)
+    // A escolha salva por /model (defaults.model) vale mais que o "default"
+    // do models.json, que so entra quando a config nao define modelo.
     cModel := cDefModel
+    LoadModels(cModelsJs, @aModels, @cDefModel)
+    If Empty(cModel)
+        cModel := cDefModel
+    EndIf
 
     ShowBBSHeader(cEsc, nWidth, oCfg)
     ShowStatus(cEsc, cModel, cSession, cAgent, cMemUser, nWidth)

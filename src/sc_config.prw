@@ -43,7 +43,7 @@ Static Function LoadConfig()
     Local oCfg := JsonObject():New()
 
     // Se arquivo existe e e valido, retorna o parsed JSON
-    If !Empty(cJson) .And. oCfg:FromJson(cJson)
+    If !Empty(cJson) .And. ValType(oCfg:FromJson(cJson)) != "C"
         Return oCfg
     EndIf
 
@@ -75,7 +75,7 @@ Static Function ConfigGet(oCfg, cPath, cDefault)
     Local lIsInt := (ValType(cDefault) == "N")
     Local lIsBool := (ValType(cDefault) == "L")
 
-    If ValType(oCfg) != "O" .Or. Empty(cPath)
+    If !(ValType(oCfg) $ "JO") .Or. Empty(cPath)
         Return cDefault
     EndIf
 
@@ -83,7 +83,7 @@ Static Function ConfigGet(oCfg, cPath, cDefault)
     oCurrent := oCfg
     For i := 1 To Len(aParts)
         cPart := aParts[i]
-        If ValType(oCurrent) != "O" .Or. IsNil(oCurrent[cPart])
+        If !(ValType(oCurrent) $ "JO") .Or. IsNil(oCurrent[cPart])
             Return cDefault
         EndIf
         oCurrent := oCurrent[cPart]
@@ -122,7 +122,7 @@ Static Function ConfigSet(oCfg, cPath, cValue)
     Local aParts, cPart, oCurrent, i, nLast
     Local lIsArray := (ValType(cValue) == "A")
 
-    If ValType(oCfg) != "O" .Or. Empty(cPath)
+    If !(ValType(oCfg) $ "JO") .Or. Empty(cPath)
         Return .F.
     EndIf
 
@@ -133,7 +133,7 @@ Static Function ConfigSet(oCfg, cPath, cValue)
     // Navegar ate o penultimo nivel
     For i := 1 To nLast - 1
         cPart := aParts[i]
-        If ValType(oCurrent) != "O"
+        If !(ValType(oCurrent) $ "JO")
             Return .F.
         EndIf
         If IsNil(oCurrent[cPart])
@@ -144,7 +144,7 @@ Static Function ConfigSet(oCfg, cPath, cValue)
     Next i
 
     cPart := aParts[nLast]
-    If ValType(oCurrent) != "O"
+    If !(ValType(oCurrent) $ "JO")
         Return .F.
     EndIf
 
@@ -169,7 +169,7 @@ Static Function BuildConfigJson(oObj)
     Local cResult := ""
     Local cType := ValType(oObj)
 
-    If cType == "O"
+    If cType $ "JO"
         cResult := BuildConfigJsonObj(oObj)
     ElseIf cType == "A"
         cResult := BuildConfigJsonArr(oObj)
@@ -345,7 +345,7 @@ Return cResult
 /*/
 Static Function SaveConfig(oCfg, cPath)
     Local cJson
-    If ValType(oCfg) != "O" .Or. Empty(cPath)
+    If !(ValType(oCfg) $ "JO") .Or. Empty(cPath)
         Return .F.
     EndIf
     cJson := BuildConfigJson(oCfg)
