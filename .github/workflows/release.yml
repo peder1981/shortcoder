@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: peder1981/X-Polio
-          ref: v6.4.0
+          ref: v6.5.0
           path: AdvPP
 
       - uses: actions/setup-go@v5
@@ -76,7 +76,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: peder1981/X-Polio
-          ref: v6.4.0
+          ref: v6.5.0
           path: AdvPP
 
       - uses: actions/setup-go@v5
